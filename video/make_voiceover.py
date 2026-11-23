@@ -22,6 +22,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from ffmpeg_util import find_ffmpeg
@@ -138,7 +139,20 @@ def synth(
     for eng in engines:
         try:
             if eng == "edge":
-                asyncio.run(_synth_edge(text, voice, rate, out_mp3))
+                saved = False
+                last_exc: Exception | None = None
+                for attempt in range(6):
+                    try:
+                        asyncio.run(_synth_edge(text, voice, rate, out_mp3))
+                        saved = True
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        last_exc = exc
+                        out_mp3.unlink(missing_ok=True)
+                        if attempt < 5:
+                            time.sleep(2.0 * (attempt + 1))
+                if not saved and last_exc is not None:
+                    raise last_exc
             else:
                 _synth_windows(text, out_mp3, ffmpeg)
             if out_mp3.is_file() and out_mp3.stat().st_size > 200:

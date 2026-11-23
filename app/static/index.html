@@ -42,32 +42,6 @@
     #log {
       flex: 1; overflow: auto; padding: 12px 14px 8px;
     }
-    .room-dock {
-      border-top: 1px solid var(--border);
-      background: #fff;
-      padding: 8px 14px;
-      max-height: 220px;
-      overflow: auto;
-    }
-    .room-dock.hidden { display: none; }
-    .room-dock h2 { margin: 0 0 6px; font-size: 13px; }
-    .room-letter {
-      border: 1px solid #c4b5fd;
-      background: #f5f3ff;
-      padding: 6px 8px;
-      margin: 0 0 8px;
-    }
-    .room-k {
-      display: inline-block;
-      font-size: 11px;
-      font-weight: 700;
-      color: #5b21b6;
-      background: #ede9fe;
-      border-radius: 3px;
-      padding: 0 5px;
-      margin-right: 4px;
-    }
-    .room-v { font-size: 13px; }
     .block {
       border: 1px solid var(--border);
       padding: 8px 10px;
@@ -246,10 +220,6 @@
   <div class="layout" id="layout">
     <section class="main">
       <div id="log"></div>
-      <div class="room-dock hidden" id="roomDock">
-        <h2>Переписка ролей</h2>
-        <div id="roomLog">—</div>
-      </div>
       <div class="composer-split" id="composerSplit" title="Тяни, чтобы изменить высоту ввода"></div>
       <div class="composer">
         <textarea id="prompt" placeholder="Запрос агенту… (Enter — отправить, Shift+Enter — новая строка)"></textarea>
@@ -270,15 +240,16 @@
         <input id="sessionSearch" class="search-box" type="search" placeholder="Поиск по всем чатам…" autocomplete="off" />
         <div id="sessionSearchHits" class="search-hits" aria-live="polite"></div>
         <div class="row"><span class="k">events</span><span class="v" id="evLabel">—</span></div>
-        <h2 style="margin-top:12px">Context (day 9)</h2>
+        <h2 style="margin-top:12px">Память</h2>
+        <label class="hint" for="tapeWindow">окно ленты</label>
+        <select id="tapeWindow" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
+          <option value="hard" data-window="131072">Хард · 131072</option>
+          <option value="lite" data-window="8192">Лайт · 8192</option>
+        </select>
+        <div class="hint">Смена действует со следующего запроса. Журнал остаётся, лента собирается по новому окну.</div>
         <label class="hint" for="contextMode">mode</label>
         <select id="contextMode" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
-          <option value="full">full — без сжатия</option>
-          <option value="summary_simple">summary_simple</option>
-          <option value="summary_facts">summary_facts</option>
-          <option value="summary_rules">summary_rules</option>
-          <option value="sliding_window">sliding_window</option>
-          <option value="sticky_facts">sticky_facts</option>
+          <option value="memory_layers">memory_layers</option>
         </select>
         <div class="row"><span class="k">keep_last</span>
           <input id="keepLast" type="number" min="1" max="100" value="6" style="width:64px;font:inherit;border:1px solid var(--border);padding:2px 4px" />
@@ -289,7 +260,36 @@
         <div class="row"><span class="k">tail_tokens</span>
           <input id="tailTokens" type="number" min="200" max="20000" value="" placeholder="—" style="width:72px;font:inherit;border:1px solid var(--border);padding:2px 4px" />
         </div>
-        <div class="hint">Сводка: uncovered ≥ keep_last + summarize_every. Окно и факты: хвост в tail_tokens. Факты — строки «Ключ: значение» в блоках Карточка и Договор.</div>
+        <div id="anketa" hidden style="border:1px solid var(--border);background:#fff;padding:8px;margin:8px 0">
+          <h2 style="margin:0 0 6px">Анкета выдачи</h2>
+          <label class="hint" for="anketaStyle">стиль</label>
+          <select id="anketaStyle" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
+            <option value="кратко">кратко</option>
+            <option value="подробно">подробно</option>
+            <option value="обычно" selected>обычно</option>
+          </select>
+          <label class="hint" for="anketaFormat">формат</label>
+          <select id="anketaFormat" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
+            <option value="с кодом">с кодом</option>
+            <option value="без кода">без кода</option>
+            <option value="свободно" selected>свободно</option>
+          </select>
+          <label class="hint" for="anketaTone">тон</label>
+          <select id="anketaTone" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
+            <option value="формально">формально</option>
+            <option value="неформально">неформально</option>
+            <option value="нейтрально" selected>нейтрально</option>
+          </select>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button id="anketaSave" type="button">Сохранить</button>
+            <button id="anketaSkip" type="button">Пропустить</button>
+          </div>
+        </div>
+        <label class="hint" for="profileSelect">профиль</label>
+        <select id="profileSelect" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
+          <option value="">без профиля</option>
+        </select>
+        <div class="hint">Новый чат без профиля открывает анкету. Пропуск ставит обычный профиль. Если реплика спорит с записанным, код спрашивает: заменить профиль, только этот вопрос или придерживаться профиля.</div>
         <div id="contextStatus" class="hint" style="margin-top:4px">context: —</div>
         <pre id="factsBox" class="hint" style="white-space:pre-wrap;margin:6px 0 0;max-height:180px;overflow:auto"></pre>
         <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
@@ -313,12 +313,14 @@
     const sessionSearch = document.getElementById("sessionSearch");
     const sessionSearchHits = document.getElementById("sessionSearchHits");
     const contextModeEl = document.getElementById("contextMode");
+    const tapeWindowEl = document.getElementById("tapeWindow");
+    const profileSelect = document.getElementById("profileSelect");
+    const anketaEl = document.getElementById("anketa");
+    let profileReady = false;
     const keepLastEl = document.getElementById("keepLast");
     const summarizeEveryEl = document.getElementById("summarizeEvery");
     const tailTokensEl = document.getElementById("tailTokens");
     const factsBoxEl = document.getElementById("factsBox");
-    const roomLogEl = document.getElementById("roomLog");
-    const roomDockEl = document.getElementById("roomDock");
     const contextStatusEl = document.getElementById("contextStatus");
     const layout = document.getElementById("layout");
     const splitter = document.getElementById("splitter");
@@ -331,7 +333,10 @@
         const raw = localStorage.getItem(CTX_KEY);
         if (!raw) return;
         const p = JSON.parse(raw);
-        if (p.mode) contextModeEl.value = p.mode;
+        if (p.mode === "memory_layers") contextModeEl.value = p.mode;
+        if (p.tape_window && [...tapeWindowEl.options].some((o) => o.value === p.tape_window)) {
+          tapeWindowEl.value = p.tape_window;
+        }
         if (p.keep_last) keepLastEl.value = String(p.keep_last);
         if (p.summarize_every) summarizeEveryEl.value = String(p.summarize_every);
         if (p.tail_tokens) tailTokensEl.value = String(p.tail_tokens);
@@ -341,55 +346,106 @@
       const tail = Number(tailTokensEl.value);
       localStorage.setItem(CTX_KEY, JSON.stringify({
         mode: contextModeEl.value,
+        tape_window: tapeWindowEl.value || "hard",
         keep_last: Number(keepLastEl.value) || 6,
         summarize_every: Number(summarizeEveryEl.value) || 10,
         tail_tokens: tail > 0 ? tail : null,
       }));
     }
     function contextPayload() {
+      const tapeOpt = tapeWindowEl.selectedOptions[0];
+      const tapeWindow = Number(tapeOpt && tapeOpt.dataset.window);
       const payload = {
-        context_mode: contextModeEl.value || "full",
+        context_mode: contextModeEl.value || "memory_layers",
         keep_last: Number(keepLastEl.value) || 6,
         summarize_every: Number(summarizeEveryEl.value) || 10,
       };
+      if (tapeWindow > 0) payload.context_window = tapeWindow;
       const tail = Number(tailTokensEl.value);
       if (tail >= 200) payload.tail_tokens = tail;
+      if (profileReady && profileSelect) payload.profile_id = profileSelect.value || "";
       return payload;
     }
-    function roomField(label, value) {
-      const text = (value || "").trim();
-      if (!text) return "";
-      return `<div><span class="room-k">${esc(label)}</span><span class="room-v">${esc(text)}</span></div>`;
+    async function loadProfiles() {
+      if (!profileSelect) return;
+      const current = profileSelect.value;
+      try {
+        const r = await fetch("/api/profiles");
+        const data = await r.json();
+        profileSelect.innerHTML = "";
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "без профиля";
+        profileSelect.appendChild(empty);
+        for (const item of data.profiles || []) {
+          const opt = document.createElement("option");
+          opt.value = item.id;
+          opt.textContent = `${item.title} — ${item.style}, ${item.format}, ${item.tone}`;
+          profileSelect.appendChild(opt);
+        }
+        if ([...profileSelect.options].some((opt) => opt.value === current)) {
+          profileSelect.value = current;
+        }
+      } catch (err) {
+        console.error("loadProfiles", err);
+      }
     }
-    function paintRoom(messages) {
-      if (!roomLogEl || !roomDockEl) return;
-      const letters = (messages || []).filter((m) => m.kind === "ask" || m.kind === "handoff");
-      if (!letters.length) {
-        roomDockEl.classList.add("hidden");
-        roomLogEl.innerHTML = "";
+    async function loadBoundProfile() {
+      if (!profileSelect) return;
+      try {
+        const r = await fetch("/api/session/" + encodeURIComponent(chatSessionId) + "/profile");
+        const data = await r.json();
+        const pid = data.profile_id || "";
+        if (pid && ![...profileSelect.options].some((opt) => opt.value === pid)) {
+          const opt = document.createElement("option");
+          opt.value = pid;
+          opt.textContent = (data.profile && data.profile.title) || pid;
+          profileSelect.appendChild(opt);
+        }
+        profileSelect.value = pid;
+        profileReady = true;
+        setAnketaOpen(!pid);
+      } catch (err) {
+        console.error("loadBoundProfile", err);
+        profileReady = true;
+        setAnketaOpen(false);
+      }
+    }
+    function setAnketaOpen(open) {
+      if (!anketaEl) return;
+      anketaEl.hidden = !open;
+      promptEl.disabled = open;
+      sendBtn.disabled = open;
+    }
+    async function submitAnketa(skip) {
+      const body = skip
+        ? { skip: true }
+        : {
+            style: document.getElementById("anketaStyle").value,
+            format: document.getElementById("anketaFormat").value,
+            tone: document.getElementById("anketaTone").value,
+          };
+      const r = await fetch("/api/session/" + encodeURIComponent(chatSessionId) + "/anketa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        console.error("anketa", data);
         return;
       }
-      roomDockEl.classList.remove("hidden");
-      const kindLabel = { ask: "письмо", handoff: "передача версии" };
-      roomLogEl.innerHTML = letters.map((m) => {
-        return `<div class="room-letter">` +
-          roomField("тип", kindLabel[m.kind] || m.kind) +
-          roomField("от", m.from) +
-          roomField("кому", m.to) +
-          roomField("версия", m.version ? String(m.version) : "") +
-          roomField("текст", m.text) +
-          roomField("ответ", m.answer) +
-          `</div>`;
-      }).join("");
-      roomDockEl.scrollTop = roomDockEl.scrollHeight;
-    }
-    async function refreshRoom() {
-      try {
-        const r = await fetch("/api/room");
-        if (!r.ok) return;
-        const data = await r.json();
-        paintRoom(data.messages || []);
-      } catch { /* ignore */ }
+      await loadProfiles();
+      if (data.profile_id && ![...profileSelect.options].some((opt) => opt.value === data.profile_id)) {
+        const opt = document.createElement("option");
+        opt.value = data.profile_id;
+        opt.textContent = data.title || data.profile_id;
+        profileSelect.appendChild(opt);
+      }
+      profileSelect.value = data.profile_id || "";
+      profileReady = true;
+      if (factsBoxEl && data.preview) factsBoxEl.textContent = data.preview;
+      setAnketaOpen(false);
     }
     function paintContextStatus(ctx) {
       if (!contextStatusEl || !ctx) return;
@@ -398,9 +454,23 @@
         ctx.compressed ? "compressed" : "no-compress",
         ctx.raw_tail_count != null ? `tail=${ctx.raw_tail_count}` : null,
         ctx.covers_until_seq != null ? `cov=${ctx.covers_until_seq}` : null,
+        ctx.note || null,
       ].filter(Boolean);
+      const layers = Array.isArray(ctx.layers) ? ctx.layers : [];
+      if (layers.length) {
+        bits.push(layers.map((layer) => {
+          const tokens = layer.included ? (layer.tokens || 0) : 0;
+          return `${layer.name}=${tokens}`;
+        }).join(" "));
+      }
       contextStatusEl.textContent = "context: " + bits.join(" · ");
-      if (factsBoxEl) factsBoxEl.textContent = ctx.facts_preview || "";
+      if (factsBoxEl) {
+        factsBoxEl.textContent = layers.map((layer) => {
+          const tokens = layer.included ? (layer.tokens || 0) : 0;
+          const head = `${layer.name}: ${layer.count || 0}, ${tokens} ток.`;
+          return layer.preview ? `${head}\n${layer.preview}` : head;
+        }).join("\n\n") || ctx.facts_preview || "";
+      }
     }
 
     const session = {
@@ -820,21 +890,22 @@
         if (!r.ok) {
           setEventCount(0);
           applyStatsFromApi({});
-          return;
-        }
-        const data = await r.json();
-        const events = data.events || [];
-        setEventCount(data.event_count != null ? data.event_count : events.length);
-        applyStatsFromApi(data.stats || {});
-        if (events.length) {
-          renderHistoryFromEvents(events);
         } else {
-          logEl.innerHTML = "";
+          const data = await r.json();
+          const events = data.events || [];
+          setEventCount(data.event_count != null ? data.event_count : events.length);
+          applyStatsFromApi(data.stats || {});
+          if (events.length) {
+            renderHistoryFromEvents(events);
+          } else {
+            logEl.innerHTML = "";
+          }
         }
       } catch (err) {
         console.error("loadSessionHistory", err);
         setEventCount("err");
       }
+      await loadBoundProfile();
     }
 
     async function loadMeta() {
@@ -846,6 +917,7 @@
         } else {
           setSessionId(chatSessionId);
         }
+        applyTapePresets(meta.tape_windows);
         loadContextPrefs();
         if (!localStorage.getItem(CTX_KEY)) {
           if (meta.context_mode) contextModeEl.value = meta.context_mode;
@@ -859,6 +931,7 @@
       }
       paintSession();
       paintRequest({});
+      await loadProfiles();
       await refreshSessionList();
       await loadSessionHistory();
     }
@@ -956,10 +1029,6 @@
           logEl.scrollTop = logEl.scrollHeight;
           return;
         }
-        if (ev === "room") {
-          refreshRoom();
-          return;
-        }
         if (ev === "result") {
           stopWait();
           const answer = document.createElement("div");
@@ -984,7 +1053,6 @@
           session.usd += Number(c.usd || 0);
           session.updated = new Date();
           paintSession();
-          refreshRoom();
           logEl.scrollTop = logEl.scrollHeight;
         }
       }
@@ -1132,7 +1200,21 @@
         clearSearchHits();
       }
     });
+    function applyTapePresets(presets) {
+      if (!tapeWindowEl || !Array.isArray(presets) || !presets.length) return;
+      const current = tapeWindowEl.value;
+      tapeWindowEl.innerHTML = "";
+      for (const item of presets) {
+        const opt = document.createElement("option");
+        opt.value = item.id;
+        opt.dataset.window = String(item.window);
+        opt.textContent = item.label + " · " + item.window;
+        tapeWindowEl.appendChild(opt);
+      }
+      if ([...tapeWindowEl.options].some((o) => o.value === current)) tapeWindowEl.value = current;
+    }
     contextModeEl.addEventListener("change", saveContextPrefs);
+    tapeWindowEl.addEventListener("change", saveContextPrefs);
     keepLastEl.addEventListener("change", saveContextPrefs);
     summarizeEveryEl.addEventListener("change", saveContextPrefs);
     tailTokensEl.addEventListener("change", saveContextPrefs);
@@ -1152,6 +1234,7 @@
       setEventCount(0);
       clearStats();
       await refreshSessionList();
+      await loadBoundProfile();
     });
     resetBtn.addEventListener("click", async () => {
       if (!confirm("Удалить JSONL текущей сессии " + chatSessionId + "?")) return;
@@ -1164,7 +1247,32 @@
       setEventCount(0);
       clearStats();
       await refreshSessionList();
+      await loadBoundProfile();
     });
+    const anketaSave = document.getElementById("anketaSave");
+    const anketaSkip = document.getElementById("anketaSkip");
+    if (anketaSave) anketaSave.addEventListener("click", () => submitAnketa(false));
+    if (anketaSkip) anketaSkip.addEventListener("click", () => submitAnketa(true));
+    if (profileSelect) {
+      profileSelect.addEventListener("change", async () => {
+        profileReady = true;
+        const pid = profileSelect.value || "";
+        try {
+          await fetch("/api/session/" + encodeURIComponent(chatSessionId) + "/profile", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ profile_id: pid }),
+          });
+          if (!pid) return;
+          const r = await fetch("/api/profiles/" + encodeURIComponent(pid));
+          if (!r.ok) return;
+          const data = await r.json();
+          if (factsBoxEl && data.preview) factsBoxEl.textContent = data.preview;
+        } catch (err) {
+          console.error("bind profile", err);
+        }
+      });
+    }
     promptEl.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -1173,8 +1281,6 @@
     });
 
     loadMeta();
-    refreshRoom();
-    setInterval(refreshRoom, 2000);
   </script>
 </body>
 </html>

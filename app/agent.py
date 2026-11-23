@@ -20,10 +20,12 @@ from app.config import (
     AGENT_SUMMARIZE_EVERY,
     DEFAULT_REASONING_EFFORT,
     DEEPSEEK_MODEL,
+    clamp_tape_window,
 )
 from app.context_compress import prepare_context_messages
 from app.deepseek_client import chat_completion_messages
 from app.pricing import estimate_usage_cost
+from app.usage_debug import log_llm_usage
 from app import session_store
 from app.tools import TOOL_SCHEMAS, execute_tool
 
@@ -33,7 +35,10 @@ DEFAULT_SYSTEM = (
     "извлечение текста из локального EPUB (epub_to_text), "
     "чтение локального .txt (read_local_text), "
     "сводка токенов и стоимости сессии (session_usage), "
-    "сообщение другой роли (ask_agent: manager, lawyer, analyst). "
+    "сообщение другой роли (ask_agent: manager, lawyer, analyst), "
+    "запись одного поля памяти (save_memory: working или long), "
+    "запись одного поля профиля (save_profile: стиль, формат, тон, ограничение), "
+    "поиск тикетов Jira (jira_search) и дерево страниц Confluence (confluence_pages). "
     "Если для ответа нужны свежие данные — вызывай tools. "
     "Можно вызвать несколько tools подряд. "
     "Не выдумывай письма/задачи/события: опирайся на результаты tools. "
@@ -41,7 +46,9 @@ DEFAULT_SYSTEM = (
     "epub_to_text / read_local_text по умолчанию — статистика и preview; "
     "include_full_text=true только если пользователь явно просит полный текст в контекст "
     "(для демо переполнения). "
-    "В финальном ответе кратко структурируй итог для пользователя на русском. "
+    "В финальном ответе структурируй итог для пользователя на русском. "
+    "Если в запросе есть профиль, его стиль, формат и тон важнее этой фразы. "
+    "Прямую просьбу изменить стиль, формат или тон записывай через save_profile. "
     "Без эмодзи."
 )
 
@@ -91,7 +98,7 @@ async def _ask_other_agent(
     on_progress: ProgressCallback | None = None,
 ) -> dict[str, Any]:
     """Вопрос в чат роли. В тот чат уходит только текст, журнал отправителя не копируется."""
-    from app.day10 import latest_version, log_room, pin_version, role_session
+    from app.day10 import log_room, pin_from_sender, role_session
 
     role_name = str(args.get("role") or "").strip().lower()
     body = str(args.get("text") or args.get("message") or "").strip()
@@ -101,12 +108,16 @@ async def _ask_other_agent(
     if not body:
         return {"ok": False, "error": "пустой текст"}
     version: int | None = None
+    pinned = False
+    pin_note = ""
     if args.get("attach_version"):
-        current = latest_version()
-        if not current:
-            return {"ok": False, "error": "нет выпущенной версии договора"}
-        version = int(current["version"])
-        pin_version(target, version)
+        pinned_result = pin_from_sender(sender_role, target)
+        pinned = bool(pinned_result.get("pinned"))
+        pin_note = str(pinned_result.get("note") or pinned_result.get("error") or "")
+        if pinned_result.get("error") and not pin_note.startswith("закрепить"):
+            return {"ok": False, "error": pinned_result["error"], "pinned": False}
+        if pinned:
+            version = int(pinned_result["version"])
     result = await run_agent(
         body,
         system=(
@@ -138,6 +149,8 @@ async def _ask_other_agent(
         "session_id": target,
         "answer": answer,
         "version": version,
+        "pinned": pinned,
+        "note": pin_note,
     }
     _emit(on_progress, "room", **payload)
     return payload
@@ -210,8 +223,10 @@ async def run_agent(
     keep_last: int | None = None,
     summarize_every: int | None = None,
     tail_tokens: int | None = None,
+    context_window: int | None = None,
     tools_enabled: bool = True,
     on_progress: ProgressCallback | None = None,
+    profile_id: str | None = None,
 ) -> AgentResult:
     """Один ход пользователя → цикл tool'ов → финальный ответ.
 
@@ -226,6 +241,7 @@ async def run_agent(
     mode = (context_mode if context_mode is not None else AGENT_CONTEXT_MODE) or "full"
     keep = AGENT_KEEP_LAST if keep_last is None else int(keep_last)
     every = AGENT_SUMMARIZE_EVERY if summarize_every is None else int(summarize_every)
+    tape_window = clamp_tape_window(context_window)
 
     messages: list[dict[str, Any]] = []
     sender_role = ""
@@ -234,10 +250,13 @@ async def run_agent(
         "mode": mode,
         "keep_last": keep,
         "summarize_every": every,
+        "window": tape_window,
         "compressed": False,
     }
 
     user_msg = {"role": "user", "content": user_text}
+    early_reply = ""
+    early_reason = ""
 
     if session_id:
         session_store.ensure_session_start(
@@ -245,19 +264,60 @@ async def run_agent(
             system=system_text,
             model=DEEPSEEK_MODEL,
         )
+        if profile_id is not None:
+            from app.profile import bind_profile, unbind_profile
+
+            if profile_id.strip():
+                context_meta["profile_bind"] = bind_profile(session_id, profile_id)
+            else:
+                context_meta["profile_bind"] = unbind_profile(session_id)
         _persist(session_id, user_msg)
-        if tools_enabled and mode.strip().lower() == "sticky_facts":
+        from app.invariants import consider_invariant
+
+        gate = consider_invariant(user_text)
+        context_meta["invariant"] = {
+            "key": gate.get("key") or "",
+            "blocked": bool(gate.get("blocked")),
+            "changed": bool(gate.get("changed")),
+        }
+        early_reply = str(gate.get("reply") or "")
+        if early_reply:
+            early_reason = "invariant"
+        if not early_reply:
+            from app.profile import consider_profile_turn
+
+            learned = consider_profile_turn(session_id, user_text)
+            context_meta["profile_id"] = learned.get("profile_id") or ""
+            context_meta["profile_learned"] = learned.get("updated") or []
+            context_meta["profile_action"] = learned.get("action") or ""
+            early_reply = str(learned.get("reply") or "")
+            if early_reply:
+                early_reason = "profile_choice"
+        if not early_reply:
+            from app.contract_flow import handle_turn
+
+            contract = handle_turn(session_id, user_text)
+            context_meta["contract"] = contract
+            early_reply = str(contract.get("reply") or "")
+            if early_reply:
+                early_reason = "contract_stage"
+        if early_reply:
+            _persist(session_id, {"role": "assistant", "content": early_reply})
+            compress_usage_seed = {}
+        from app.day10 import outbound_manager_ask, session_role
+
+        sender_role = ""
+        if not early_reply:
+            sender_role = session_role(session_store.load_events(session_id))
+        if not early_reply and tools_enabled:
             from app.day10 import apply_user_message
 
-            from app.day10 import outbound_manager_ask, session_role
-
             side = apply_user_message(session_id, user_text)
-            context_meta["facts_count"] = len(side.get("facts") or {})
             context_meta["published_version"] = side.get("published")
             context_meta["handoff"] = side.get("handoff")
+            context_meta["task_closed"] = bool(side.get("task_closed"))
             if side.get("published") or side.get("handoff"):
                 _emit(on_progress, "room", kind="mail")
-            sender_role = session_role(session_store.load_events(session_id))
             ask_text = outbound_manager_ask(user_text)
             outbound_text = ask_text
             if ask_text and sender_role and sender_role != "manager":
@@ -275,39 +335,36 @@ async def run_agent(
                             "content": "Ответ менеджера:\n" + str(mail["answer"]),
                         },
                     )
-        prepared = await prepare_context_messages(
-            session_id,
-            system_text=system_text,
-            mode=mode,
-            keep_last=keep,
-            summarize_every=every,
-            tail_tokens=tail_tokens,
-            on_progress=on_progress,
-        )
-        messages = list(prepared.messages)
-        context_meta.update(
-            {
-                "mode": prepared.mode,
-                "compressed": prepared.compressed,
-                "covers_until_seq": prepared.covers_until_seq,
-                "raw_tail_count": prepared.raw_tail_count,
-                "uncovered_before": prepared.uncovered_before,
-                "summary_chars": len(prepared.summary_text or ""),
-                "facts_preview": (
-                    (
-                        (f"версия {context_meta.get('published_version')}\n" if context_meta.get("published_version") else "")
-                        + (prepared.summary_text or "")
-                    ).strip()
-                    if mode.strip().lower() == "sticky_facts"
-                    else None
-                ),
-                "compress_duration_ms": round(prepared.compress_duration_ms),
-                "compress_chunk_msgs": prepared.compress_chunk_msgs,
-                "note": prepared.note,
-            }
-        )
-        # SSE context_compress_start / context_compress уже из prepare_context_messages
-        compress_usage_seed = dict(prepared.compress_usage or {})
+        if not early_reply:
+            prepared = await prepare_context_messages(
+                session_id,
+                system_text=system_text,
+                mode=mode,
+                keep_last=keep,
+                summarize_every=every,
+                tail_tokens=tail_tokens,
+                on_progress=on_progress,
+                tools=TOOL_SCHEMAS if tools_enabled else None,
+                window=tape_window,
+            )
+            messages = list(prepared.messages)
+            context_meta.update(
+                {
+                    "mode": prepared.mode,
+                    "compressed": prepared.compressed,
+                    "covers_until_seq": prepared.covers_until_seq,
+                    "raw_tail_count": prepared.raw_tail_count,
+                    "uncovered_before": prepared.uncovered_before,
+                    "summary_chars": len(prepared.summary_text or ""),
+                    "layers": list(getattr(prepared, "layers", None) or []),
+                    "facts_preview": prepared.summary_text or "",
+                    "compress_duration_ms": round(prepared.compress_duration_ms),
+                    "compress_chunk_msgs": prepared.compress_chunk_msgs,
+                    "note": prepared.note,
+                }
+            )
+            # SSE context_compress_start / context_compress уже из prepare_context_messages
+            compress_usage_seed = dict(prepared.compress_usage or {})
     elif history:
         messages.extend(history)
         messages.append(user_msg)
@@ -366,6 +423,9 @@ async def run_agent(
         )
         return result
 
+    if early_reply:
+        return _finish(answer=early_reply, iterations=0, stopped_reason=early_reason or "profile_choice")
+
     for iteration in range(1, limit + 1):
         _emit(on_progress, "llm_start", iteration=iteration, phase="request")
         # отдать SSE до долгого HTTP, иначе UI зависает на «сжатие готово»
@@ -381,8 +441,18 @@ async def run_agent(
         duration_ms = (time.perf_counter() - t0) * 1000
         model_time_ms += duration_ms
         model_name = raw.get("model") or model_name
-        step_usage = _usage_dict(raw.get("usage"))
-        _merge_usage(usage_total, raw.get("usage"))
+        raw_usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else None
+        log_llm_usage(
+            raw_usage,
+            source="agent",
+            session_id=session_id or "",
+            model=model_name,
+            iteration=iteration,
+            finish_reason=(raw.get("choices") or [{}])[0].get("finish_reason"),
+            duration_ms=duration_ms,
+        )
+        step_usage = _usage_dict(raw_usage)
+        _merge_usage(usage_total, raw_usage)
 
         choice = (raw.get("choices") or [{}])[0]
         msg = choice.get("message") or {}
@@ -462,6 +532,20 @@ async def run_agent(
                 isinstance(args.get("session_id"), str) and args["session_id"].strip()
             ):
                 args = {**args, "session_id": session_id}
+            if name == "save_memory":
+                args = {
+                    "layer": args.get("layer"),
+                    "key": args.get("key"),
+                    "value": args.get("value"),
+                    "session_id": session_id or "",
+                    "role": sender_role,
+                }
+            if name == "save_profile":
+                args = {
+                    "field": args.get("field"),
+                    "value": args.get("value"),
+                    "session_id": session_id or "",
+                }
             _emit(on_progress, "tool_call", name=name, arguments=args)
             t_tool = time.perf_counter()
             if name == "ask_agent":

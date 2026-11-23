@@ -33,10 +33,12 @@ def _duration(ffmpeg: str, path: Path) -> float:
 
 def mux(run_dir: Path) -> Path:
     ffmpeg = find_ffmpeg()
-    video = run_dir / "screen.webm"
+    video = run_dir / "screen.mp4"
+    if not video.is_file():
+        video = run_dir / "screen.webm"
     audio = run_dir / "voiceover.mp3"
     if not video.is_file():
-        raise SystemExit(f"нет {video}")
+        raise SystemExit(f"нет {run_dir / 'screen.mp4'}")
     if not audio.is_file():
         raise SystemExit(f"нет {audio} — сначала make_voiceover.py")
     out = run_dir / "final.mp4"

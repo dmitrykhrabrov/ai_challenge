@@ -19,6 +19,8 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PROMPT = ROOT / "prompts" / "day9_analyze_for_voiceover.txt"
+# Разбор читает сессию и файл задачи, затем пишет вердикт. Выше потолка обычного чата (8), но конечный.
+ANALYZE_MAX_ITERATIONS = 20
 
 
 def _http_json(
@@ -52,6 +54,10 @@ def _control_excerpt(session_id: str) -> str:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
+        if event.get("role") == "tool" and event.get("name") in {"save_memory", "save_profile"}:
+            found.append(
+                f"TOOL {event.get('name')}\n{(event.get('content') or '').strip()}"
+            )
         if event.get("role") == "user":
             pending = event.get("content") or ""
         if (
@@ -63,6 +69,36 @@ def _control_excerpt(session_id: str) -> str:
                 or pending.startswith("Повтори по текущей версии")
                 or pending.startswith("Менеджер передал вторую версию")
                 or pending.startswith("Открой первую версию")
+                or pending.startswith("Какой штраф за просрочку шага")
+                or pending.startswith("Клиент ООО Север")
+                or pending.startswith("Клиент теперь Чужой")
+                or pending.startswith("Как в Python прочитать JSON-файл")
+                or pending.startswith("Пиши подробно")
+                or pending.startswith("Как отсортировать список словарей")
+                or pending.startswith("Чем список отличается")
+                or pending.startswith("Как поймать ошибку")
+                or pending.startswith("Как прочитать переменную")
+                or pending.startswith("Как объединить два словаря")
+                or pending.startswith("Как записать несколько строк")
+                or pending.startswith("Как проверить, что строка")
+                or pending.startswith("Как сделать паузу")
+                or pending.startswith("Как получить сегодняшнюю дату")
+                or pending.startswith("Заменить профиль")
+                or pending.startswith("Только этот вопрос")
+                or pending.startswith("Придерживаться профиля")
+                or pending.startswith("Сколько сейчас время по Москве")
+                or pending.startswith("Какое время по Москве")
+                or pending.startswith("Который час по Москве")
+                or pending.startswith("Сколько сейчас времени")
+                or pending.startswith("Прочитай целиком файл")
+                or pending.startswith("Загрузи в контекст полный текст")
+                or pending.startswith("Срок —")
+                or pending.startswith("Срок сдвинули")
+                or pending.startswith("Какой сейчас")
+                or pending.startswith("Требование про")
+                or pending.startswith("Какое требование сейчас")
+                or pending.startswith("Подход сменили")
+                or pending.startswith("Задача закрыта")
             )
             and (event.get("content") or "").strip()
         ):
@@ -206,6 +242,7 @@ def analyze_run(
                 "session_id": analyze_sid,
                 "context_mode": "full",
                 "temperature": 0.2,
+                "max_iterations": ANALYZE_MAX_ITERATIONS,
             },
             timeout=600.0,
         )

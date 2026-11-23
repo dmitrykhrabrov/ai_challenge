@@ -15,9 +15,11 @@ from app.config import (
     AGENT_KEEP_LAST,
     AGENT_SESSION_ID,
     AGENT_SUMMARIZE_EVERY,
+    CONTEXT_WINDOW,
     DEFAULT_REASONING_EFFORT,
     DEEPSEEK_MODEL,
     USD_RUB_RATE,
+    tape_window_presets,
 )
 from app.deepseek_client import chat_completion, extract_finish_reason, extract_text
 from app.pricing import estimate_usage_cost
@@ -63,6 +65,7 @@ ContextMode = Literal[
     "summary_rules",
     "sliding_window",
     "sticky_facts",
+    "memory_layers",
 ]
 
 
@@ -80,7 +83,7 @@ class AgentRequest(BaseModel):
     max_iterations: int | None = Field(default=None, ge=1, le=20)
     context_mode: ContextMode | None = Field(
         default=None,
-        description="full | summary_* | sliding_window | sticky_facts",
+        description="memory_layers. Старые режимы в сборке больше не выбираются",
     )
     keep_last: int | None = Field(
         default=None,
@@ -99,6 +102,15 @@ class AgentRequest(BaseModel):
         ge=200,
         le=20000,
         description="Бюджет хвоста в токенах для sliding_window и sticky_facts",
+    )
+    context_window: int | None = Field(
+        default=None,
+        ge=1,
+        description="Окно W сборки ленты. Пусто — окно модели. Больше модели обрезается.",
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description="Профиль этого чата. Пустая строка снимает привязку, null не меняет её.",
     )
 
 
@@ -212,6 +224,8 @@ def api_meta() -> dict[str, Any]:
         "context_mode": AGENT_CONTEXT_MODE,
         "keep_last": AGENT_KEEP_LAST,
         "summarize_every": AGENT_SUMMARIZE_EVERY,
+        "context_window": CONTEXT_WINDOW,
+        "tape_windows": tape_window_presets(),
     }
 
 
@@ -234,6 +248,117 @@ def api_sessions_search(
         per_session=per_session,
     )
     return {"q": query, "count": len(hits), "hits": hits}
+
+
+class ClearMemoryRequest(BaseModel):
+    layer: Literal["long", "working", "tape"]
+    session_id: str = ""
+
+
+@app.post("/api/memory/clear")
+def api_memory_clear(body: ClearMemoryRequest) -> dict[str, Any]:
+    from app.memory import clear_memory_layer
+
+    result = clear_memory_layer(body.layer, body.session_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "не очищено")
+    return result
+
+
+class ProfileUpsert(BaseModel):
+    profile_id: str = Field(..., min_length=1)
+    title: str = ""
+    style: str = "обычно"
+    format: str = "свободно"
+    tone: str = "нейтрально"
+    constraints: list[str] = Field(default_factory=list)
+
+
+class ProfileBind(BaseModel):
+    profile_id: str = ""
+
+
+class AnketaBody(BaseModel):
+    style: str = ""
+    format: str = ""
+    tone: str = ""
+    skip: bool = False
+
+
+@app.get("/api/profiles")
+def api_profiles() -> dict[str, Any]:
+    from app.profile import list_profiles
+
+    return {"profiles": list_profiles()}
+
+
+@app.get("/api/profiles/{profile_id}")
+def api_profile_get(profile_id: str) -> dict[str, Any]:
+    from app.profile import load_profile, public_profile, render_profile
+
+    doc = load_profile(profile_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="нет профиля")
+    view = public_profile(doc)
+    view["preview"] = render_profile(doc)
+    return view
+
+
+@app.post("/api/profiles")
+def api_profile_upsert(body: ProfileUpsert) -> dict[str, Any]:
+    from app.profile import upsert_profile
+
+    result = upsert_profile(
+        body.profile_id,
+        title=body.title,
+        style=body.style,
+        format=body.format,
+        tone=body.tone,
+        constraints=body.constraints,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "профиль не записан")
+    return result
+
+
+@app.get("/api/session/{session_id}/profile")
+def api_session_profile(session_id: str) -> dict[str, Any]:
+    from app.profile import profile_for_session, public_profile, render_profile
+
+    doc = profile_for_session(session_id)
+    if not doc:
+        return {"profile_id": "", "profile": None, "preview": ""}
+    view = public_profile(doc)
+    return {"profile_id": view["id"], "profile": view, "preview": render_profile(doc)}
+
+
+@app.post("/api/session/{session_id}/anketa")
+def api_session_anketa(session_id: str, body: AnketaBody) -> dict[str, Any]:
+    from app.profile import save_anketa
+
+    result = save_anketa(
+        session_id,
+        style=body.style,
+        format=body.format,
+        tone=body.tone,
+        skip=body.skip,
+    )
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "анкета не записана")
+    return result
+
+
+@app.post("/api/session/{session_id}/profile")
+def api_session_profile_bind(session_id: str, body: ProfileBind) -> dict[str, Any]:
+    from app.profile import bind_profile, unbind_profile
+
+    if body.profile_id.strip():
+        result = bind_profile(session_id, body.profile_id)
+    else:
+        result = unbind_profile(session_id)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400, detail=result.get("error") or "профиль не привязан")
+    return result
 
 
 @app.post("/api/session/new")
@@ -302,7 +427,10 @@ async def chat(body: ChatRequest) -> ChatResponse:
     except Exception as exc:  # noqa: BLE001
         raise _agent_http_errors(exc) from exc
 
-    usage = raw.get("usage")
+    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else None
+    from app.usage_debug import log_llm_usage
+
+    log_llm_usage(usage, source="chat", model=raw.get("model"), finish_reason=finish_reason)
     return ChatResponse(
         answer=answer,
         model=raw.get("model"),
@@ -335,6 +463,8 @@ async def agent(body: AgentRequest) -> AgentResponse:
             keep_last=body.keep_last,
             summarize_every=body.summarize_every,
             tail_tokens=body.tail_tokens,
+            context_window=body.context_window,
+            profile_id=body.profile_id,
         )
     except Exception as exc:  # noqa: BLE001
         raise _agent_http_errors(exc) from exc
@@ -369,7 +499,9 @@ async def agent_stream(body: AgentRequest) -> StreamingResponse:
                 keep_last=body.keep_last,
                 summarize_every=body.summarize_every,
                 tail_tokens=body.tail_tokens,
+                context_window=body.context_window,
                 on_progress=on_progress,
+                profile_id=body.profile_id,
             )
             await queue.put(
                 {

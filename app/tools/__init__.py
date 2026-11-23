@@ -10,11 +10,14 @@ import json
 from typing import Any, Callable
 
 from app.tools import (
+    agent_handoff,
+    atlassian_wiki,
     bitrix_tasks,
     calculator,
     epub_text,
     local_text,
-    agent_handoff,
+    memory_tool,
+    profile_tool,
     session_usage,
     time_tool,
     yandex_calendar,
@@ -31,7 +34,11 @@ HANDLERS: dict[str, Callable[..., dict[str, Any]]] = {
     "epub_to_text": epub_text.epub_to_text,
     "read_local_text": local_text.read_local_text,
     "session_usage": session_usage.session_usage,
+    "save_memory": memory_tool.save_memory,
+    "save_profile": profile_tool.save_profile,
     "ask_agent": agent_handoff.ask_agent,
+    "jira_search": atlassian_wiki.jira_search,
+    "confluence_pages": atlassian_wiki.confluence_pages,
 }
 
 # Схемы в формате DeepSeek/OpenAI tools[]
@@ -44,7 +51,11 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     epub_text.SCHEMA,
     local_text.SCHEMA,
     session_usage.SCHEMA,
+    memory_tool.SCHEMA,
+    profile_tool.SCHEMA,
     agent_handoff.SCHEMA,
+    atlassian_wiki.JIRA_SCHEMA,
+    atlassian_wiki.CONFLUENCE_SCHEMA,
 ]
 
 
