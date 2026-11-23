@@ -287,6 +287,65 @@ def record(script_path: Path) -> Path:
                     )
                 mark(step, "end")
 
+            elif action == "set_profile":
+                mark(step, "before", before)
+                ref = str(step.get("session_ref") or "")
+                match = next(
+                    (item for item in recorded_sessions if item.get("step_id") == ref),
+                    None,
+                )
+                if not match:
+                    raise SystemExit(f"set_profile: нет чата для шага {ref}")
+                profile_id = page.evaluate(
+                    """async ({sid, pid, fromSession}) => {
+                      let profileId = pid || "";
+                      if (fromSession) {
+                        const r = await fetch("/api/session/" + encodeURIComponent(sid) + "/profile");
+                        if (!r.ok) throw new Error(await r.text());
+                        const data = await r.json();
+                        profileId = data.profile_id || "";
+                      } else {
+                        const r = await fetch("/api/session/" + encodeURIComponent(sid) + "/profile", {
+                          method: "POST",
+                          headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify({profile_id: profileId}),
+                        });
+                        if (!r.ok) throw new Error(await r.text());
+                      }
+                      localStorage.setItem("agent_session_id", sid);
+                      return profileId;
+                    }""",
+                    {
+                        "sid": match["session_id"],
+                        "pid": str(step.get("profile_id") or ""),
+                        "fromSession": bool(step.get("from_session")),
+                    },
+                )
+                match["profile_id"] = str(profile_id or "")
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_selector("#prompt", timeout=15_000)
+                apply_context_prefs(page, active_prefs)
+                hold = max(float(step.get("hold_s") or 2), _est_speech_s(before) + 0.3)
+                time.sleep(hold)
+                print(
+                    f"profile: {match['profile_id'] or '(нет)'} session={match['session_id']}",
+                    flush=True,
+                )
+                mark(step, "end")
+
+            elif action == "fill_anketa":
+                mark(step, "before", before)
+                page.wait_for_selector("#anketa:not([hidden])", timeout=15_000)
+                if not step.get("skip"):
+                    page.select_option("#anketaStyle", str(step.get("style") or "обычно"))
+                    page.select_option("#anketaFormat", str(step.get("format") or "свободно"))
+                    page.select_option("#anketaTone", str(step.get("tone") or "нейтрально"))
+                hold = max(float(step.get("hold_s") or 2), _est_speech_s(before) + 0.4)
+                time.sleep(hold)
+                page.click("#anketaSkip" if step.get("skip") else "#anketaSave")
+                page.wait_for_selector("#anketa", state="hidden", timeout=15_000)
+                mark(step, "end")
+
             elif action == "set_context":
                 mark(step, "before", before)
                 pending_mode = str(
@@ -358,6 +417,35 @@ def record(script_path: Path) -> Path:
                     }"""
                 )
                 hold = max(float(step.get("hold_s") or 0.8), _est_speech_s(before) + 0.3)
+                time.sleep(hold)
+                mark(step, "end")
+
+            elif action == "clear_layer":
+                mark(step, "before", before)
+                ref = str(step.get("session_ref") or "")
+                match = next(
+                    (item for item in recorded_sessions if item.get("step_id") == ref),
+                    None,
+                )
+                if not match:
+                    raise SystemExit(f"clear_layer: нет чата для шага {ref}")
+                layer = str(step.get("layer") or "")
+                page.evaluate(
+                    """async ({sid, layer}) => {
+                      const r = await fetch('/api/memory/clear', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({layer, session_id: sid}),
+                      });
+                      if (!r.ok) throw new Error(await r.text());
+                      localStorage.setItem('agent_session_id', sid);
+                    }""",
+                    {"sid": match["session_id"], "layer": layer},
+                )
+                page.reload(wait_until="domcontentloaded")
+                page.wait_for_selector("#prompt", timeout=15_000)
+                apply_context_prefs(page, active_prefs)
+                hold = max(float(step.get("hold_s") or 1.5), _est_speech_s(before) + 0.3)
                 time.sleep(hold)
                 mark(step, "end")
 

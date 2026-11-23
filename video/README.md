@@ -95,3 +95,17 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
 ```
 
 `--engine windows` — офлайн SAPI (голос системы, не Svetlana).
+
+День 11 — три слоя (`script_day11.json`): один запрос раскладывается в долгую память, доску и ленту; юрист получает отказ на ключ карточки; слои снимаются по одному.
+
+```powershell
+$env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
+.\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_day11.json --engine edge
+```
+
+День 12 — анкета выдачи (`script_day12.json`): пропуск и заполнение анкеты, десять вопросов в одном чате, два контрастных профиля и три варианта при противоречии. В сценарии есть `analyze_prompt`, поэтому после записи сам стартует разбор агентом и озвучка не начинается.
+
+```powershell
+$env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
+.\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_day12.json --engine edge
+```

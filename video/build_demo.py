@@ -93,10 +93,10 @@ def main() -> int:
         print(f"\nRECORD_ONLY run_dir: {run_dir}", flush=True)
 
         do_analyze = False
-        if args.no_analyze:
-            do_analyze = False
-        elif args.analyze or args.record_only:
-            do_analyze = args.analyze or _script_wants_analyze(script_path)
+        if not args.no_analyze and (
+            args.analyze or args.record_only or _script_wants_analyze(script_path)
+        ):
+            do_analyze = True
 
         if do_analyze:
             print("\n--- post-record analyze ---", flush=True)
@@ -118,7 +118,7 @@ def main() -> int:
                 flush=True,
             )
 
-        if args.record_only:
+        if args.record_only or do_analyze:
             return 0
 
     build_voice(run_dir, engine=args.engine)
