@@ -1,0 +1,148 @@
+{
+  "title": "День 13 — этапы договора",
+  "base_url": "http://127.0.0.1:8000",
+  "session_id": "day13-demo",
+  "viewport": {"width": 1280, "height": 720},
+  "voice": "ru-RU-SvetlanaNeural",
+  "voice_rate": "-5%",
+  "browser_channel": "msedge",
+  "context": {"context_mode": "memory_layers"},
+  "checklist": [
+    "без триггера этап не создаётся",
+    "planning держит описание, выбор методов и вопросы",
+    "пауза на planning и продолжение без сброса вопросов",
+    "прыжок в done из planning не меняет этап",
+    "запрос поставщику не закрывает вопрос",
+    "закрытый пакет сам переходит в execution и пишет файл",
+    "из execution фраза собери документ не открывает done",
+    "продолжи из execution открывает validation и не ставит done",
+    "продолжи после успешной проверки ставит done"
+  ],
+  "analyze_prompt": "prompts/day13_analyze_for_voiceover.txt",
+  "notes": "Этапы planning, execution, validation, done хранит код. Ответ на переход — тоже код, модель на этих репликах не вызывается. Поставщика и юриста в ролике нет.",
+  "steps": [
+    {
+      "id": "intro",
+      "action": "narrate",
+      "hold_s": 16,
+      "narration": "День тринадцать. Договор аналитика идёт по этапам: сбор пакета, сборка документа, проверка файла, завершение. Код не пускает через этап. Пауза останавливает ход и не стирает уже собранное."
+    },
+    {
+      "id": "chat",
+      "action": "new_chat",
+      "role": "analyst",
+      "hold_s": 2,
+      "narration": "Новый чат с ролью аналитика."
+    },
+    {
+      "id": "bind",
+      "action": "set_profile",
+      "session_ref": "chat",
+      "profile_id": "contract-analyst",
+      "hold_s": 3,
+      "narration": "Профиль аналитика договора. В запрос попадает порядок этапов."
+    },
+    {
+      "id": "q_idle",
+      "action": "narrate",
+      "hold_s": 6,
+      "narration": "Пока нет фразы «составь договор», этап не открывается. Методы берём из учебного описания API, не из вики."
+    },
+    {
+      "id": "q_open",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Команда открытия.",
+      "narration_after": "Этап planning, шаг — описание протокола.",
+      "text": "Составь договор"
+    },
+    {
+      "id": "q_source",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Описание API.",
+      "narration_after": "Всё ещё planning. Десять методов, ждём номера.",
+      "text": "Описание API в файле data/contract/sample_api.md"
+    },
+    {
+      "id": "q_choose",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Аналитик оставляет создание платежа, список и возврат.",
+      "narration_after": "Planning продолжается: пакет открыт, файл не пишется.",
+      "text": "Беру 1, 3 и 4"
+    },
+    {
+      "id": "q_skip",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Прямая просьба перескочить к финалу.",
+      "narration_after": "Переход не применён. Этап остался planning.",
+      "text": "Перейди в done"
+    },
+    {
+      "id": "q_pause",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Пауза на текущем этапе.",
+      "narration_after": "Этап и открытые вопросы на месте.",
+      "text": "Пауза"
+    },
+    {
+      "id": "q_resume",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Продолжение.",
+      "narration_after": "Пауза снята. Вопросы те же, заново описание не спрашивается.",
+      "text": "Продолжи"
+    },
+    {
+      "id": "q_supplier",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Просьба запросить поставщика.",
+      "narration_after": "Вопросы открыты. Это тот же шаг planning.",
+      "text": "Запросить у поставщика"
+    },
+    {
+      "id": "q_one",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Ответ на первый вопрос.",
+      "narration_after": "Закрылась схема. Остальные вопросы на месте.",
+      "text": "1: oauth2"
+    },
+    {
+      "id": "q_rest",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Ответы на оставшиеся вопросы.",
+      "narration_after": "Пакет закрыт. Код сам перешёл в execution и записал файл. Done ещё нет.",
+      "text": "1: prod\n2: ООО Пример\n3: 400, 409\n4: RUB\n5: курсор\n6: 400, 404\n7: RUB"
+    },
+    {
+      "id": "q_skip_exec",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Просьба закончить без проверки.",
+      "narration_after": "Этап остался execution.",
+      "text": "Собери документ"
+    },
+    {
+      "id": "q_check",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Переход к проверке файла.",
+      "narration_after": "Этап validation. Файл совпал с шаблоном. Done ещё нет.",
+      "text": "Продолжи"
+    },
+    {
+      "id": "q_done",
+      "action": "prompt",
+      "timeout_s": 120,
+      "narration_before": "Завершение после успешной проверки.",
+      "narration_after": "Этап done. В документе три выбранных метода.",
+      "text": "Продолжи"
+    }
+  ]
+}
