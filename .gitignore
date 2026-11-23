@@ -50,6 +50,9 @@ _tmp_*.txt
 # День 7: логи сессий агента (почта/задачи в tool results)
 data/sessions/
 
+# Полный usage провайдера, включая cache hit/miss
+data/debug/
+
 # Демо-видео (Playwright/TTS артефакты)
 data/video/
 

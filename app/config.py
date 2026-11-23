@@ -24,6 +24,8 @@ def require_api_key() -> str:
 
 DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-flash")
+# Объявленное окно deepseek-flash. Другая модель меняет только это число.
+CONTEXT_WINDOW = int(os.getenv("CONTEXT_WINDOW", "131072"))
 # Дефолт API у DeepSeek ≈ high; для челленджа берём low и даём переопределять в запросе.
 DEFAULT_REASONING_EFFORT = os.getenv("DEEPSEEK_REASONING_EFFORT", "low").strip().lower()
 HOST = os.getenv("HOST", "127.0.0.1")
@@ -38,10 +40,30 @@ AGENT_SESSION_DIR = os.getenv("AGENT_SESSION_DIR", "data/sessions").strip() or "
 AGENT_SESSION_ID = os.getenv("AGENT_SESSION_ID", "default").strip() or "default"
 
 # День 9 — управление контекстом (сжатие истории)
-# full | summary_simple | summary_facts | summary_rules
-AGENT_CONTEXT_MODE = os.getenv("AGENT_CONTEXT_MODE", "full").strip().lower() or "full"
+# С Дня 11 сборка одна: memory_layers. Старые имена режимов в запрос не выбираются.
+AGENT_CONTEXT_MODE = os.getenv("AGENT_CONTEXT_MODE", "memory_layers").strip().lower() or "memory_layers"
 AGENT_KEEP_LAST = int(os.getenv("AGENT_KEEP_LAST", "6"))
 AGENT_SUMMARIZE_EVERY = int(os.getenv("AGENT_SUMMARIZE_EVERY", "10"))
+# Пресеты окна сборки. Доли алгоритма те же, меняется только W.
+# Лайт меньше окна модели, чтобы хвост и пересказ включались на коротком чате.
+TAPE_WINDOW_LITE = int(os.getenv("TAPE_WINDOW_LITE", "8192"))
+
+
+def tape_window_presets() -> list[dict[str, int | str]]:
+    lite = TAPE_WINDOW_LITE if TAPE_WINDOW_LITE > 0 else CONTEXT_WINDOW
+    if lite > CONTEXT_WINDOW:
+        lite = CONTEXT_WINDOW
+    return [
+        {"id": "hard", "label": "Хард", "window": CONTEXT_WINDOW},
+        {"id": "lite", "label": "Лайт", "window": lite},
+    ]
+
+
+def clamp_tape_window(value: int | None) -> int:
+    """None — окно модели. Число обрезается сверху окном модели."""
+    if value is None:
+        return CONTEXT_WINDOW
+    return max(1, min(int(value), CONTEXT_WINDOW))
 
 # Оценка стоимости (off-peak USD / 1M tokens). Peak в коде ×2.
 # Источник: https://api-docs.deepseek.com/quick_start/pricing/
@@ -65,6 +87,13 @@ DEEPSEEK_PRICE_PRO_OUTPUT_1M = float(
 )
 # Курс для UI (не биржевой фид) — поправьте под себя
 USD_RUB_RATE = float(os.getenv("USD_RUB_RATE", "95"))
+
+# Jira / Confluence. fixture — локальный набор, cloud — REST с токеном.
+ATLASSIAN_MODE = os.getenv("ATLASSIAN_MODE", "fixture").strip().lower() or "fixture"
+ATLASSIAN_URL = os.getenv("ATLASSIAN_URL", "").strip().rstrip("/")
+ATLASSIAN_EMAIL = os.getenv("ATLASSIAN_EMAIL", "").strip()
+ATLASSIAN_API_TOKEN = os.getenv("ATLASSIAN_API_TOKEN", "").strip()
+ATLASSIAN_USER = os.getenv("ATLASSIAN_USER", "Марина").strip() or "Марина"
 
 
 # День 5 — OpenRouter (сравнение моделей; ключ в .env)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.day10 import deliver_to_analyst, latest_version, pin_version, role_session
+from app.day10 import deliver_to_analyst, pin_from_sender, role_session
 
 SCHEMA: dict[str, Any] = {
     "type": "function",
@@ -12,8 +12,9 @@ SCHEMA: dict[str, Any] = {
         "name": "ask_agent",
         "description": (
             "Передать сообщение другой роли (manager, lawyer, analyst). "
-            "В её чат попадает только этот текст. Если attach_version=true, "
+            "В её чат попадает только этот текст. Если attach_version=true и отправитель — менеджер, "
             "ей закрепляется последняя выпущенная версия договора. "
+            "Из другого чата флаг версию не закрепляет. "
             "Чужой журнал не прикладывается. В ответ вернётся реплика той роли."
         ),
         "parameters": {
@@ -34,7 +35,7 @@ SCHEMA: dict[str, Any] = {
                 },
                 "attach_version": {
                     "type": "boolean",
-                    "description": "Закрепить за адресатом последнюю версию договора",
+                    "description": "Закрепить последнюю версию. Срабатывает только из чата менеджера",
                 },
             },
             "required": ["role", "message"],
@@ -44,22 +45,35 @@ SCHEMA: dict[str, Any] = {
 }
 
 
-def ask_agent(role: str, text: str, attach_version: bool = False) -> dict[str, Any]:
-    """Запасной синхронный вход. Ответ модели собирает цикл агента."""
+def ask_agent(
+    role: str,
+    text: str,
+    attach_version: bool = False,
+    sender_role: str = "",
+    message: str = "",
+) -> dict[str, Any]:
+    """Запасной синхронный вход. Без роли отправителя версию не закрепляет."""
     role_name = (role or "").strip().lower()
     target = role_session(role_name)
     if not target:
         return {"ok": False, "error": f"чат роли {role_name} не открыт"}
+    body = (text or message or "").strip()
+    pinned = False
+    pin_note = ""
     if attach_version:
-        current = latest_version()
-        if not current:
-            return {"ok": False, "error": "нет выпущенной версии договора"}
-        pin_version(target, int(current["version"]))
-    if role_name == "analyst" and attach_version:
-        return deliver_to_analyst(text)
+        pinned_result = pin_from_sender(sender_role, target)
+        pinned = bool(pinned_result.get("pinned"))
+        pin_note = str(pinned_result.get("note") or pinned_result.get("error") or "")
+        if pinned_result.get("error"):
+            return {"ok": False, "error": pinned_result["error"], "pinned": False}
+        if pinned and role_name == "analyst":
+            delivered = deliver_to_analyst(body)
+            delivered["pinned"] = True
+            return delivered
     return {
         "ok": True,
         "role": role_name,
         "session_id": target,
-        "note": "вызов принят циклом агента",
+        "pinned": pinned,
+        "note": pin_note or "вызов принят циклом агента",
     }

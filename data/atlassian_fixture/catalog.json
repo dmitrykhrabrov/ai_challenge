@@ -1,0 +1,111 @@
+{
+  "current_user": "Марина",
+  "issues": [
+    {
+      "key": "PAY-1",
+      "summary": "Повтор notifyPayment с тем же notificationID",
+      "description": "Пока платёж в обработке, синхронный ответ 0. Финальная ошибка биллинга — код 3, 4 или 5.",
+      "reporter": "Марина",
+      "assignee": "Иван",
+      "status": "Done",
+      "statusCategory": "Done",
+      "created": "2026-11-01",
+      "resolutiondate": "2026-11-05",
+      "parent": "",
+      "links": [
+        {"type": "blocks", "key": "PAY-2"}
+      ],
+      "comments": "paymentApproval повторно, если код 0 на уже проведённый платёж"
+    },
+    {
+      "key": "PAY-2",
+      "summary": "Финальная ошибка биллинга по notificationID",
+      "description": "Повторная оплата не нужна. Ждём код возврата на повторный notifyPayment.",
+      "reporter": "Марина",
+      "assignee": "Марина",
+      "status": "In Progress",
+      "statusCategory": "In Progress",
+      "created": "2026-11-10",
+      "resolutiondate": "",
+      "parent": "PAY-1",
+      "links": [
+        {"type": "is blocked by", "key": "PAY-1"}
+      ],
+      "comments": ""
+    },
+    {
+      "key": "PAY-3",
+      "summary": "Подключение подписки автоплатежа",
+      "description": "Другой автор. К повторному списанию не относится.",
+      "reporter": "Пётр",
+      "assignee": "Марина",
+      "status": "Done",
+      "statusCategory": "Done",
+      "created": "2026-10-01",
+      "resolutiondate": "2026-10-02",
+      "parent": "",
+      "links": [
+        {"type": "relates", "key": "PAY-1"}
+      ],
+      "comments": ""
+    },
+    {
+      "key": "PAY-4",
+      "summary": "Повторный paymentApproval после кода 0",
+      "description": "Если платёж уже проведён, одного синхронного 0 мало: транзакция висит до тайм-аута.",
+      "reporter": "Марина",
+      "assignee": "Марина",
+      "status": "Done",
+      "statusCategory": "Done",
+      "created": "2026-11-12",
+      "resolutiondate": "2026-11-12",
+      "parent": "",
+      "links": [
+        {"type": "relates", "key": "PAY-1"}
+      ],
+      "comments": "тайм-аут 15 секунд, затем 3 повтора через минуту"
+    }
+  ],
+  "pages": [
+    {
+      "id": "100",
+      "title": "Автоплатежи Tele2",
+      "parent_id": "",
+      "space": "PAY",
+      "version": 3,
+      "updated": "2026-11-16",
+      "labels": ["tele2", "autopay"],
+      "body": "Корень дерева. Новый notificationID — новый запрос. Повтор того же номера списанием не является."
+    },
+    {
+      "id": "101",
+      "title": "notifyPayment",
+      "parent_id": "100",
+      "space": "PAY",
+      "version": 2,
+      "updated": "2026-11-16",
+      "labels": ["notify"],
+      "body": "Синхронный 0 значит, что запрос принят. Проведение платежа идёт следом."
+    },
+    {
+      "id": "102",
+      "title": "Коды возврата",
+      "parent_id": "101",
+      "space": "PAY",
+      "version": 1,
+      "updated": "2026-11-16",
+      "labels": ["codes"],
+      "body": "Коды 1 и 2 повторяют paymentNotification. Коды 3, 4 и 5 завершают заявку."
+    },
+    {
+      "id": "103",
+      "title": "paymentApproval",
+      "parent_id": "100",
+      "space": "PAY",
+      "version": 1,
+      "updated": "2026-11-16",
+      "labels": ["callback"],
+      "body": "На уже проведённый платёж нужно снова отправить paymentApproval, иначе заявка висит до тайм-аута."
+    }
+  ]
+}

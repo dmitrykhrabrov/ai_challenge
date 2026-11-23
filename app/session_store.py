@@ -211,6 +211,8 @@ def append_context_summary(
     model: str | None = None,
     usage: dict[str, Any] | None = None,
     duration_ms: float | None = None,
+    prefix_tokens: int | None = None,
+    c_cap: int | None = None,
     base_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Записать summary отдельно от сырых messages."""
@@ -222,6 +224,10 @@ def append_context_summary(
     }
     if message_count is not None:
         event["message_count"] = int(message_count)
+    if prefix_tokens is not None:
+        event["prefix_tokens"] = int(prefix_tokens)
+    if c_cap is not None:
+        event["c_cap"] = int(c_cap)
     if model:
         event["model"] = model
     if duration_ms is not None:

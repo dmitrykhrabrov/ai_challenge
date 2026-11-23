@@ -1,7 +1,7 @@
-"""День 10: окно в токенах, факты из размеченного текста, версии договора.
+"""День 10: версии договора и роли.
 
-Сводка дня 9 здесь не вызывается. Факты пишет код по строкам «Ключ: значение»
-внутри блоков «Карточка» и «Договор». Версия договора — снимок фактов, не копия чата.
+Авторазбор заголовков Карточка и Договор в память больше не вызывается.
+Снимок версии копирует долговременную память, которую пишет save_memory.
 """
 
 from __future__ import annotations
@@ -26,20 +26,41 @@ _ASK_MANAGER = re.compile(
     re.IGNORECASE,
 )
 
+_MEMORY_COMMON = (
+    "Лента пишется сама, save_memory для неё не вызывать. "
+    "Инструмент — одно поле за вызов: layer, key, value. Код сам кладёт ключ в свой слой. "
+    "Срок, статус и версия — одно значение: при изменении вызови save_memory ещё раз с новым value. "
+    "Решения и история изменений копятся списком: новый пункт — новый вызов. "
+    "Требование, подход и цель — доска текущей задачи. "
+    "В долговременную память — только ключи своей роли. "
+    "Что не записал инструментом, в память не попадёт."
+)
+
 ROLE_PROMPTS = {
     "manager": (
-        "Роль: менеджер поставщика. Менять договор можешь только ты. "
-        "Юрист и аналитик видят выпущенную версию, не твою переписку. "
-        "Чужой журнал целиком не пересказывай."
+        "Роль: менеджер поставщика. Юрист и аналитик видят выпущенную версию, не твою переписку. "
+        "Чужой журнал целиком не пересказывай. "
+        + _MEMORY_COMMON
+        + " В long — клиент, контакт, дедлайн, бюджет, решение, город, код доступа, запрет, "
+        "статус, версия, история, "
+        "а также штраф, потолок, неустойка, аванс, претензия, споры, субподряд. "
+        "Снимок для других чатов выпускаешь ты. Закрепить версию письмом может только твой чат."
     ),
     "lawyer": (
-        "Роль: юрист. Договор сам не меняешь, просишь менеджера согласовать формулировку. "
+        "Роль: юрист. Снимок договора сам не выпускаешь, просишь менеджера. "
         "Если в сообщении пользователя уже есть просьба менеджеру, письмо уже доставлено: "
-        "ответь по короткому ответу менеджера и закреплённой версии. Тот же текст в ask_agent не повторяй."
+        "ответь по короткому ответу менеджера и закреплённой версии. Тот же текст в ask_agent не повторяй. "
+        + _MEMORY_COMMON
+        + " В long — штраф, потолок, неустойка, аванс, претензия, споры, субподряд. "
+        "Клиента и код доступа не записывать: код отклонит. "
+        "Снимок не выпускать, версию другому чату не закреплять."
     ),
     "analyst": (
         "Роль: аналитик интеграции. Отвечай по закреплённой версии договора. "
-        "Новую версию применяй только после сообщения менеджера о передаче."
+        "Новую версию применяй только после сообщения менеджера о передаче. "
+        + _MEMORY_COMMON
+        + " save_memory с layer=long не вызывать: код отклонит. "
+        "На доску — шаги своей проверки. Условия договора брать из переданной версии."
     ),
 }
 
@@ -268,7 +289,17 @@ def version_by_number(number: int) -> dict[str, Any] | None:
     return None
 
 
-def publish_version(session_id: str, facts: dict[str, str]) -> dict[str, Any]:
+def publish_version(
+    session_id: str,
+    facts: dict[str, str] | None = None,
+    *,
+    memory_base: Path | None = None,
+) -> dict[str, Any]:
+    """Снимок активной долговременной памяти. Словарь фактов чата не источник."""
+    del facts
+    from app.memory import active_long_map
+
+    facts = active_long_map(base_dir=memory_base)
     with _LOCK:
         data = _load_store()
         versions = data.setdefault("versions", [])
@@ -292,6 +323,18 @@ def publish_version(session_id: str, facts: dict[str, str]) -> dict[str, Any]:
         version=number,
     )
     return item
+
+
+def pin_from_sender(sender_role: str, target_session: str) -> dict[str, Any]:
+    """Закрепить последнюю версию. Пустая роль и не-менеджер закрепление не двигают."""
+    if (sender_role or "").strip().lower() != "manager":
+        return {"pinned": False, "note": "закрепить версию может только менеджер"}
+    current = latest_version()
+    if not current:
+        return {"ok": False, "pinned": False, "error": "нет выпущенной версии договора"}
+    number = int(current["version"])
+    pin_version(target_session, number)
+    return {"pinned": True, "version": number}
 
 
 def pin_version(session_id: str, version: int) -> None:
@@ -344,21 +387,23 @@ def deliver_to_analyst(text: str, version: int | None = None) -> dict[str, Any]:
 
 
 def apply_user_message(session_id: str, text: str) -> dict[str, Any]:
-    """Разбор размеченного текста и публикация версии. Без вызова модели."""
-    updates = parse_structured_facts(text)
-    facts = merge_facts(session_id, updates)
+    """Выпуск снимка и передача аналитику. Заголовки в тексте память не меняют."""
     published = None
     role = session_role(session_store.load_events(session_id))
     if role == "manager" and _PUBLISH.search(text or ""):
-        published = publish_version(session_id, facts)
+        published = publish_version(session_id)
     handed = None
-    if _HANDOFF.search(text or ""):
+    if role == "manager" and _HANDOFF.search(text or ""):
         version = int(published["version"]) if published else None
         handed = deliver_to_analyst(text, version)
+    from app.memory import close_task_if_said
+
+    closed = close_task_if_said(session_id, text)
     return {
-        "facts": facts,
+        "facts": {},
         "published": published["version"] if published else None,
         "handoff": handed,
+        "task_closed": bool(closed.get("task_closed")),
     }
 
 

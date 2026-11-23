@@ -70,6 +70,7 @@ class ContextPrepareResult:
     compress_duration_ms: float = 0.0
     compress_chunk_msgs: int = 0
     note: str = ""
+    layers: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _norm_mode(mode: str | None) -> ContextMode:
@@ -224,7 +225,10 @@ async def summarize_chunk(
         max_tokens=max_out,
     )
     text = (extract_text(raw) or "").strip()
-    usage = raw.get("usage") or {}
+    usage = raw.get("usage") if isinstance(raw.get("usage"), dict) else {}
+    from app.usage_debug import log_llm_usage
+
+    log_llm_usage(usage, source="context_summary", model=raw.get("model") or DEEPSEEK_MODEL)
     usage_i = {
         k: int(usage.get(k) or 0)
         for k in ("prompt_tokens", "completion_tokens", "total_tokens")
@@ -260,7 +264,20 @@ async def prepare_context_messages(
     summarize_every: int,
     on_progress: ProgressCallback | None = None,
     tail_tokens: int | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    window: int | None = None,
 ) -> ContextPrepareResult:
+    """С Дня 11 запрос собирается слоями. Лента режется внутри prepare_memory_messages."""
+    from app.memory import prepare_memory_messages
+
+    return await prepare_memory_messages(
+        session_id,
+        system_text=system_text,
+        on_progress=on_progress,
+        tools=tools,
+        window=window,
+    )
+
     raw_mode = (mode or "full").strip().lower()
     if raw_mode in {"sliding_window", "sticky_facts", "window"}:
         from app.day10 import prepare_window_messages
