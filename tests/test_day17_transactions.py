@@ -17,11 +17,13 @@ from app.mcp_hub import (
     ServerTools,
     execute_named_tool,
     merge_tool_schemas,
+    read_confirmation_line,
 )
 from app.transactions_server import (
     TYPES,
     build_server,
     needs_reload,
+    publish_startup,
     reclassify_guard,
     set_fraud_mark_guard,
     startup_lines,
@@ -58,6 +60,23 @@ class JournalLoadTest(unittest.TestCase):
         self.assertIn("dateTime 2026-05-27T00:00:00", text)
         self.assertIn("example_id_1 11", text)
         self.assertIn("example_id_4 14", text)
+
+
+class StartupConnectTest(unittest.IsolatedAsyncioTestCase):
+    async def test_lifespan_publishes_journal_report(self) -> None:
+        server = build_server()
+        async with server.settings.lifespan(server):
+            text = server.instructions or ""
+        self.assertIn("строк 6362620", text)
+        self.assertIn("amount 9839.64", text)
+        self.assertIn("dateTime 2026-05-27T00:00:00", text)
+        self.assertIn("example_id_1", text)
+        self.assertIn("example_id_4", text)
+
+    def test_public_instructions_stay_readable(self) -> None:
+        server = build_server()
+        publish_startup(server, "строк 6362620")
+        self.assertEqual(server.instructions, "строк 6362620")
 
 
 class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
@@ -212,6 +231,86 @@ class CallTraceTest(unittest.IsolatedAsyncioTestCase):
             payload = await hub.call("transactions", "set_fraud_mark", {"id": 9999999999})
         self.assertTrue(payload["result"]["isError"])
         self.assertNotIn("is_fraud", buf.getvalue())
+
+
+class ConfirmAndStartupTest(unittest.IsolatedAsyncioTestCase):
+    def test_tty_reads_stdin(self) -> None:
+        import sys
+
+        class Tty:
+            def isatty(self) -> bool:
+                return True
+
+            def readline(self) -> str:
+                return "y\n"
+
+        saved = sys.stdin
+        sys.stdin = Tty()  # type: ignore[assignment]
+        try:
+            self.assertEqual(read_confirmation_line(), "y\n")
+        finally:
+            sys.stdin = saved
+
+    def test_closed_stdin_reads_console(self) -> None:
+        import sys
+
+        class Closed:
+            def isatty(self) -> bool:
+                return False
+
+            def readline(self) -> str:
+                raise AssertionError("stdin уже закрыт")
+
+        class Console:
+            def readline(self) -> str:
+                return "y\n"
+
+            def __enter__(self) -> "Console":
+                return self
+
+            def __exit__(self, *args: object) -> bool:
+                return False
+
+        saved = sys.stdin
+        sys.stdin = Closed()  # type: ignore[assignment]
+        try:
+            import builtins
+
+            real_open = builtins.open
+
+            def open_console(path, *args, **kwargs):
+                if path == "CONIN$":
+                    return Console()
+                return real_open(path, *args, **kwargs)
+
+            builtins.open = open_console
+            try:
+                self.assertEqual(read_confirmation_line(), "y\n")
+            finally:
+                builtins.open = real_open
+        finally:
+            sys.stdin = saved
+
+    async def test_app_lifespan_opens_hub_before_yield(self) -> None:
+        import app.main as main_module
+
+        order: list[str] = []
+
+        class Hub:
+            async def open(self) -> None:
+                order.append("open")
+
+            async def close(self) -> None:
+                order.append("close")
+
+        saved = main_module.McpHub
+        main_module.McpHub = Hub  # type: ignore[misc, assignment]
+        try:
+            async with main_module.app_lifespan(main_module.app):
+                order.append("ready")
+        finally:
+            main_module.McpHub = saved
+        self.assertEqual(order, ["open", "ready", "close"])
 
 
 class GuardTest(unittest.TestCase):

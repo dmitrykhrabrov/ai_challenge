@@ -149,7 +149,7 @@ class CallGate:
 
     async def _read_answer(self, line: str) -> str:
         write_stdout(line)
-        return (await asyncio.to_thread(sys.stdin.readline)).strip()
+        return (await asyncio.to_thread(read_confirmation_line)).strip()
 
 
 @dataclass
@@ -158,6 +158,23 @@ class ServerTools:
     connected: bool
     detail: str
     tools: list[dict[str, Any]]
+
+
+def read_confirmation_line() -> str:
+    """Ответ y/n из терминала процесса uvicorn.
+
+    stdin этого процесса часто уже закрыт, и readline возвращает пустую строку,
+    не дожидаясь ввода. На Windows тогда читаем консоль окна напрямую.
+    """
+    stream = sys.stdin
+    if stream is not None and getattr(stream, "isatty", lambda: False)():
+        return stream.readline()
+    if sys.platform == "win32":
+        with open("CONIN$", "r", encoding="utf-8", errors="replace") as console:
+            return console.readline()
+    if stream is None:
+        return ""
+    return stream.readline()
 
 
 def write_stdout(text: str) -> None:

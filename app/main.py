@@ -1,5 +1,6 @@
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -10,6 +11,7 @@ from httpx import ConnectError, HTTPStatusError, ProxyError, TimeoutException
 from pydantic import BaseModel, Field
 
 from app.agent import AgentResult, run_agent
+from app.mcp_hub import McpHub
 from app.config import (
     AGENT_CONTEXT_MODE,
     AGENT_KEEP_LAST,
@@ -25,7 +27,19 @@ from app.deepseek_client import chat_completion, extract_finish_reason, extract_
 from app.pricing import estimate_usage_cost
 from app import session_store
 
-app = FastAPI(title="AI Challenge", version="0.5.0")
+@asynccontextmanager
+async def app_lifespan(_app: FastAPI):
+    """След соединения MCP печатается при старте процесса, до первого Send."""
+    hub = McpHub()
+    _app.state.mcp_hub = hub
+    await hub.open()
+    try:
+        yield
+    finally:
+        await hub.close()
+
+
+app = FastAPI(title="AI Challenge", version="0.5.0", lifespan=app_lifespan)
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 if STATIC_DIR.is_dir():

@@ -210,12 +210,17 @@ def _one(sql: str, params: tuple[Any, ...]) -> tuple[Any, ...] | None:
     return rows[0] if rows else None
 
 
+def publish_startup(server: MCPServer, text: str) -> None:
+    """Отчёт старта уходит клиенту в initialize. Свойство сервера только для чтения."""
+    server._lowlevel_server.instructions = text
+
+
 def build_server() -> MCPServer:
     @asynccontextmanager
     async def lifespan(instance: MCPServer):
         ensure_database()
         with connect(statement_ms=0) as conn:
-            instance.instructions = prepare_journal(conn)
+            publish_startup(instance, prepare_journal(conn))
         yield
 
     server = MCPServer("transactions", lifespan=lifespan, log_level="WARNING")
