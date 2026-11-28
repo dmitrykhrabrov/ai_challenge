@@ -317,6 +317,7 @@
     const profileSelect = document.getElementById("profileSelect");
     const anketaEl = document.getElementById("anketa");
     let profileReady = false;
+    let historyGen = 0;
     const keepLastEl = document.getElementById("keepLast");
     const summarizeEveryEl = document.getElementById("summarizeEvery");
     const tailTokensEl = document.getElementById("tailTokens");
@@ -885,13 +886,17 @@
     }
 
     async function loadSessionHistory() {
+      const gen = ++historyGen;
+      const sid = chatSessionId;
       try {
-        const r = await fetch("/api/session/" + encodeURIComponent(chatSessionId));
+        const r = await fetch("/api/session/" + encodeURIComponent(sid));
+        if (gen !== historyGen || sid !== chatSessionId) return;
         if (!r.ok) {
           setEventCount(0);
           applyStatsFromApi({});
         } else {
           const data = await r.json();
+          if (gen !== historyGen || sid !== chatSessionId) return;
           const events = data.events || [];
           setEventCount(data.event_count != null ? data.event_count : events.length);
           applyStatsFromApi(data.stats || {});
@@ -903,8 +908,9 @@
         }
       } catch (err) {
         console.error("loadSessionHistory", err);
-        setEventCount("err");
+        if (gen === historyGen) setEventCount("err");
       }
+      if (gen !== historyGen || sid !== chatSessionId) return;
       await loadBoundProfile();
     }
 
@@ -937,6 +943,7 @@
     }
 
     async function runAgent(text) {
+      historyGen += 1;
       sendBtn.disabled = true;
       addBlock("you", "You:", `<div>${esc(text)}</div>`);
 

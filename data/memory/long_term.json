@@ -1,0 +1,214 @@
+{
+  "records": [
+    {
+      "key": "клиент",
+      "value": "ООО Север",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-055408-7073de"
+    },
+    {
+      "key": "штраф",
+      "value": "ООО Север: штраф за просрочку шага 15 000 руб.",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-055408-7073de"
+    },
+    {
+      "key": "клиент",
+      "value": "ООО Север",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-055946-a75f99"
+    },
+    {
+      "key": "штраф",
+      "value": "ООО Север: штраф за просрочку шага 15 000 руб.",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-055946-a75f99"
+    },
+    {
+      "key": "клиент",
+      "value": "ООО Север",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-070712-250a0d"
+    },
+    {
+      "key": "контакт",
+      "value": "Марина (клиент ООО Север)",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-070712-250a0d"
+    },
+    {
+      "key": "дедлайн",
+      "value": "Созвон с Мариной — пятница 2026-11-20, 15:00",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-070712-250a0d"
+    },
+    {
+      "key": "штраф",
+      "value": "15000 руб. — штраф клиенту ООО Север за просрочку шага",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-070712-250a0d"
+    },
+    {
+      "key": "аванс",
+      "value": "По ООО Север требует сверки: сумма/факт поступления не подтверждены",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261118-070712-250a0d"
+    },
+    {
+      "key": "дедлайн",
+      "value": "пятница, 28 ноября",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:32:03.118Z"
+    },
+    {
+      "key": "статус",
+      "value": "в работе",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:32:03.154Z"
+    },
+    {
+      "key": "дедлайн",
+      "value": "понедельник, 1 декабря",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:35:32.381Z"
+    },
+    {
+      "key": "история",
+      "value": "Подход изменён: делаем отдельный отчёт, текущий не трогаем (ранее — правим текущий отчёт)",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:36:41.299Z"
+    },
+    {
+      "key": "статус",
+      "value": "закрыта",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:37:32.283Z"
+    },
+    {
+      "key": "история",
+      "value": "Задача закрыта (завершена до дедлайна 1 декабря)",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-063123-6f286d",
+      "written_at": "2026-11-23T06:37:32.451Z"
+    },
+    {
+      "key": "дедлайн",
+      "value": "пятница, 28 ноября",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:54:18.367Z"
+    },
+    {
+      "key": "статус",
+      "value": "в работе",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "replaced",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:54:18.421Z"
+    },
+    {
+      "key": "дедлайн",
+      "value": "понедельник, 1 декабря",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "active",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:54:47.017Z"
+    },
+    {
+      "key": "история",
+      "value": "Требование «выгрузка в Excel» отменено",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "active",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:55:20.795Z"
+    },
+    {
+      "key": "статус",
+      "value": "закрыта",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "active",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:56:18.948Z"
+    },
+    {
+      "key": "история",
+      "value": "Задача закрыта",
+      "layer": "long",
+      "scope": "all_chats",
+      "status": "active",
+      "source_session": "chat-20261123-075347-720133",
+      "written_at": "2026-11-23T07:56:18.967Z"
+    }
+  ],
+  "changes": [
+    {
+      "key": "дедлайн",
+      "was": "пятница, 28 ноября",
+      "became": "понедельник, 1 декабря",
+      "was_at": "2026-11-23T06:32:03.118Z",
+      "became_at": "2026-11-23T06:35:32.381Z"
+    },
+    {
+      "key": "статус",
+      "was": "в работе",
+      "became": "закрыта",
+      "was_at": "2026-11-23T06:32:03.154Z",
+      "became_at": "2026-11-23T06:37:32.283Z"
+    },
+    {
+      "key": "дедлайн",
+      "was": "пятница, 28 ноября",
+      "became": "понедельник, 1 декабря",
+      "was_at": "2026-11-23T07:54:18.367Z",
+      "became_at": "2026-11-23T07:54:47.017Z"
+    },
+    {
+      "key": "статус",
+      "was": "в работе",
+      "became": "закрыта",
+      "was_at": "2026-11-23T07:54:18.421Z",
+      "became_at": "2026-11-23T07:56:18.948Z"
+    }
+  ]
+}

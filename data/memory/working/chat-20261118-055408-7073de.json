@@ -1,0 +1,29 @@
+{
+  "active": [
+    {
+      "key": "открытый_пункт",
+      "value": "Сверить аванс по задаче (ООО Север)",
+      "layer": "working",
+      "scope": "chat-20261118-055408-7073de",
+      "status": "active",
+      "source_session": "chat-20261118-055408-7073de"
+    },
+    {
+      "key": "созвон",
+      "value": "Созвон с Мариной в пятницу в 15:00",
+      "layer": "working",
+      "scope": "chat-20261118-055408-7073de",
+      "status": "replaced",
+      "source_session": "chat-20261118-055408-7073de"
+    },
+    {
+      "key": "созвон",
+      "value": "Созвон с Мариной в пятницу 20.11.2026 в 15:00",
+      "layer": "working",
+      "scope": "chat-20261118-055408-7073de",
+      "status": "active",
+      "source_session": "chat-20261118-055408-7073de"
+    }
+  ],
+  "paused": []
+}

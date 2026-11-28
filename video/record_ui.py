@@ -94,12 +94,18 @@ def _narration_after(step: dict) -> str:
     return (step.get("narration_after") or "").strip()
 
 
-def _wait_ai_done(page, timeout_s: float) -> None:
-    """Ждём done/error в status AI-блока или появление Error-блока после него."""
+def _wait_ai_done(page, timeout_s: float, stats_before: str = "") -> None:
+    """Ждём done/error в status AI-блока или смену панели запроса на final/error."""
     try:
         page.wait_for_function(
-            """() => {
+            """(before) => {
               const err = document.querySelectorAll('.block.err');
+              const stopped = document.querySelector('#reqStats');
+              const stoppedText = stopped ? (stopped.textContent || '') : '';
+              if (
+                stoppedText !== before &&
+                (stoppedText.includes('final') || stoppedText.includes('error'))
+              ) return true;
               const nodes = [...document.querySelectorAll('.block.ai .status-line')];
               if (!nodes.length) return false;
               const last = nodes[nodes.length - 1];
@@ -117,6 +123,7 @@ def _wait_ai_done(page, timeout_s: float) -> None:
               }
               return false;
             }""",
+            arg=stats_before,
             timeout=int(timeout_s * 1000),
         )
     except Exception as exc:  # noqa: BLE001
@@ -391,9 +398,16 @@ def record(script_path: Path) -> Path:
                 if hold_before <= 0:
                     hold_before = _est_speech_s(before) + 0.6
                 time.sleep(hold_before)
+                stats_before = page.evaluate(
+                    "() => (document.querySelector('#reqStats') || {}).textContent || ''"
+                )
                 page.click("#send")
                 mark(step, "sent", "")
-                _wait_ai_done(page, float(step.get("timeout_s") or 120))
+                _wait_ai_done(
+                    page,
+                    float(step.get("timeout_s") or 120),
+                    stats_before,
+                )
                 # 2) комментарий к ответу / stats
                 mark(step, "after", after)
                 hold_after = float(step.get("hold_after_s") or 0)

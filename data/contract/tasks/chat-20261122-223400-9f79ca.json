@@ -1,0 +1,235 @@
+{
+  "state": "done",
+  "step": "ready",
+  "pause": false,
+  "source_name": "sample_api.md",
+  "api": {
+    "name": "Платёжный API «Учебный»",
+    "base_url": "https://pay.example.test/v1",
+    "provider": "",
+    "environments": [
+      "test",
+      "prod"
+    ],
+    "contract_env": "",
+    "auth": [
+      {
+        "scheme": "api_key",
+        "in": "заголовок X-Api-Key",
+        "required": "no"
+      },
+      {
+        "scheme": "oauth2",
+        "in": "заголовок Authorization Bearer",
+        "required": "no"
+      },
+      {
+        "scheme": "mtls",
+        "in": "клиентский сертификат TLS",
+        "required": "no"
+      }
+    ],
+    "methods": [
+      {
+        "http": "POST",
+        "path": "/payments",
+        "purpose": "Создать платёж по заказу",
+        "fields": "amount, orderId",
+        "money": "amount",
+        "errors": "",
+        "pagination": "no"
+      },
+      {
+        "http": "GET",
+        "path": "/payments/{id}",
+        "purpose": "Статус одного платежа",
+        "fields": "id",
+        "money": "",
+        "errors": "404",
+        "pagination": "no"
+      },
+      {
+        "http": "GET",
+        "path": "/payments",
+        "purpose": "Список платежей за период",
+        "fields": "from, to",
+        "money": "",
+        "errors": "",
+        "pagination": "no"
+      },
+      {
+        "http": "POST",
+        "path": "/refunds",
+        "purpose": "Возврат по платежу",
+        "fields": "paymentId, amount",
+        "money": "amount",
+        "errors": "",
+        "pagination": "no"
+      },
+      {
+        "http": "GET",
+        "path": "/balance",
+        "purpose": "Текущий баланс счёта",
+        "fields": "",
+        "money": "",
+        "errors": "401",
+        "pagination": "no"
+      },
+      {
+        "http": "POST",
+        "path": "/payouts",
+        "purpose": "Выплата на счёт получателя",
+        "fields": "amount, account",
+        "money": "amount",
+        "errors": "400, 409",
+        "pagination": "no"
+      },
+      {
+        "http": "POST",
+        "path": "/webhooks",
+        "purpose": "Зарегистрировать адрес уведомлений",
+        "fields": "url, event",
+        "money": "",
+        "errors": "",
+        "pagination": "no"
+      },
+      {
+        "http": "DELETE",
+        "path": "/webhooks/{id}",
+        "purpose": "Снять регистрацию уведомления",
+        "fields": "id",
+        "money": "",
+        "errors": "404",
+        "pagination": "no"
+      },
+      {
+        "http": "GET",
+        "path": "/reports/daily",
+        "purpose": "Суммы за календарный день",
+        "fields": "date",
+        "money": "",
+        "errors": "",
+        "pagination": "no"
+      },
+      {
+        "http": "POST",
+        "path": "/auth/token",
+        "purpose": "Выдать токен доступа",
+        "fields": "clientId, clientSecret",
+        "money": "",
+        "errors": "401",
+        "pagination": "no"
+      }
+    ]
+  },
+  "selected": [
+    {
+      "http": "POST",
+      "path": "/payments",
+      "purpose": "Создать платёж по заказу",
+      "fields": "amount, orderId",
+      "money": "amount",
+      "errors": "",
+      "pagination": "no"
+    },
+    {
+      "http": "GET",
+      "path": "/payments",
+      "purpose": "Список платежей за период",
+      "fields": "from, to",
+      "money": "",
+      "errors": "",
+      "pagination": "no"
+    },
+    {
+      "http": "POST",
+      "path": "/refunds",
+      "purpose": "Возврат по платежу",
+      "fields": "paymentId, amount",
+      "money": "amount",
+      "errors": "",
+      "pagination": "no"
+    }
+  ],
+  "draft": {
+    "document_type": "contract_api_map",
+    "service": "Платёжный API «Учебный»",
+    "base_url": "https://pay.example.test/v1",
+    "provider": "ООО Пример",
+    "environment": "prod",
+    "auth": {
+      "scheme": "oauth2",
+      "in": "уточнено аналитиком"
+    },
+    "methods": [
+      {
+        "http": "POST",
+        "path": "/payments",
+        "purpose": "Создать платёж по заказу",
+        "fields": [
+          "amount",
+          "orderId"
+        ],
+        "money": [
+          "amount"
+        ],
+        "errors": [
+          "400",
+          "409"
+        ],
+        "pagination": "",
+        "currency": "RUB"
+      },
+      {
+        "http": "GET",
+        "path": "/payments",
+        "purpose": "Список платежей за период",
+        "fields": [
+          "from",
+          "to"
+        ],
+        "money": [],
+        "errors": [],
+        "pagination": "курсор",
+        "currency": ""
+      },
+      {
+        "http": "POST",
+        "path": "/refunds",
+        "purpose": "Возврат по платежу",
+        "fields": [
+          "paymentId",
+          "amount"
+        ],
+        "money": [
+          "amount"
+        ],
+        "errors": [
+          "400",
+          "404"
+        ],
+        "pagination": "",
+        "currency": "RUB"
+      }
+    ]
+  },
+  "questions": [],
+  "answers": {
+    "api.auth": "oauth2",
+    "api.env": "prod",
+    "api.provider": "ООО Пример",
+    "POST /payments.errors": "400, 409",
+    "POST /payments.currency": "RUB",
+    "GET /payments.pagination": "курсор",
+    "POST /refunds.errors": "400, 404",
+    "POST /refunds.currency": "RUB"
+  },
+  "supplier_requested": true,
+  "document": "# Договор на подключение API «Платёжный API «Учебный»»\n\nПоставщик: ООО Пример\nБазовый URL: https://pay.example.test/v1\nСреда: prod\nАутентификация: oauth2 (уточнено аналитиком)\n\n## Методы\n### POST /payments\nНазначение: Создать платёж по заказу\nПоля: amount, orderId\nДеньги: amount; валюта: RUB\nОшибки: 400, 409\n\n### GET /payments\nНазначение: Список платежей за период\nПоля: from, to\nОшибки: —\nПагинация: курсор\n\n### POST /refunds\nНазначение: Возврат по платежу\nПоля: paymentId, amount\nДеньги: amount; валюта: RUB\nОшибки: 400, 404\n",
+  "validation": {
+    "ok": true,
+    "back": "",
+    "errors": []
+  },
+  "last_reject": ""
+}

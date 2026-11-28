@@ -6,6 +6,7 @@
   "voice": "ru-RU-SvetlanaNeural",
   "voice_rate": "-5%",
   "browser_channel": "msedge",
+  "analyze_prompt": "prompts/day8_analyze_for_voiceover.txt",
   "steps": [
     {
       "id": "intro",

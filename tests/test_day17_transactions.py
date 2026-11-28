@@ -1,0 +1,227 @@
+"""Границы дня 17: журнал, список, tools, вызов, результат."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import json
+import unittest
+from decimal import Decimal
+
+from mcp.server.mcpserver.exceptions import ToolError
+
+from app.mcp_hub import (
+    CallGate,
+    McpHub,
+    ServerTools,
+    execute_named_tool,
+    merge_tool_schemas,
+)
+from app.transactions_server import (
+    TYPES,
+    build_server,
+    needs_reload,
+    reclassify_guard,
+    set_fraud_mark_guard,
+    startup_lines,
+)
+
+
+def _record(name: str, description: str, properties: dict) -> dict:
+    return {
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(properties),
+        },
+    }
+
+
+class JournalLoadTest(unittest.TestCase):
+    def test_reload_only_when_count_differs(self) -> None:
+        self.assertFalse(needs_reload(6_362_620))
+        self.assertTrue(needs_reload(0))
+        self.assertTrue(needs_reload(6_362_619))
+
+    def test_startup_lines_match_connect_trace(self) -> None:
+        text = startup_lines(
+            6_362_620,
+            Decimal("9839.64"),
+            __import__("datetime").datetime(2026, 5, 27, 0, 0, 0),
+            [11, 12, 13, 14],
+        )
+        self.assertIn("строк 6362620", text)
+        self.assertIn("amount 9839.64", text)
+        self.assertIn("dateTime 2026-05-27T00:00:00", text)
+        self.assertIn("example_id_1 11", text)
+        self.assertIn("example_id_4 14", text)
+
+
+class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
+    async def test_five_tools_reach_the_model_array(self) -> None:
+        server = build_server()
+        listed = await server.list_tools()
+        records = []
+        for tool in listed:
+            data = tool.model_dump(mode="json", by_alias=True, exclude_none=True)
+            records.append(
+                {
+                    "name": data["name"],
+                    "description": data.get("description") or "",
+                    "inputSchema": data.get("inputSchema") or {},
+                }
+            )
+        names = [item["name"] for item in records]
+        self.assertEqual(
+            names,
+            [
+                "daily_turnover",
+                "period_report",
+                "set_fraud_mark",
+                "reclassify_type",
+                "delete_transaction",
+            ],
+        )
+        by_name = {item["name"]: item for item in records}
+        self.assertEqual(
+            set(by_name["daily_turnover"]["inputSchema"]["properties"]),
+            {"date_from", "date_to"},
+        )
+        self.assertEqual(
+            set(by_name["period_report"]["inputSchema"]["properties"]),
+            {"date_from", "date_to"},
+        )
+        self.assertEqual(
+            set(by_name["set_fraud_mark"]["inputSchema"]["properties"]),
+            {"id", "is_fraud"},
+        )
+        self.assertEqual(
+            set(by_name["reclassify_type"]["inputSchema"]["properties"]),
+            {"id", "type"},
+        )
+        self.assertEqual(
+            set(by_name["delete_transaction"]["inputSchema"]["properties"]),
+            {"id"},
+        )
+        for name in ("set_fraud_mark", "reclassify_type", "delete_transaction"):
+            self.assertIn("После применения", by_name[name]["description"])
+
+        merged, bindings = merge_tool_schemas(
+            [],
+            [ServerTools("transactions", True, "установлено", records)],
+        )
+        exposed = [item["function"]["name"] for item in merged]
+        for name in names:
+            self.assertIn(name, exposed)
+        self.assertFalse(bindings["daily_turnover"].needs_confirm)
+        self.assertFalse(bindings["period_report"].needs_confirm)
+        self.assertTrue(bindings["delete_transaction"].needs_confirm)
+        self.assertIn("После применения", bindings["set_fraud_mark"].description)
+
+
+class CallGateTest(unittest.IsolatedAsyncioTestCase):
+    async def test_read_skips_confirm_and_denial_does_not_call(self) -> None:
+        records = [
+            _record("daily_turnover", "чтение оборота", {"date_from": {}, "date_to": {}}),
+            _record(
+                "set_fraud_mark",
+                "После применения у проводки другой признак мошенничества.",
+                {"id": {}, "is_fraud": {}},
+            ),
+        ]
+        _merged, bindings = merge_tool_schemas(
+            [],
+            [ServerTools("transactions", True, "установлено", records)],
+        )
+
+        class Hub:
+            def __init__(self) -> None:
+                self.calls: list[str] = []
+
+            async def call(self, server_id: str, raw_name: str, arguments: dict) -> dict:
+                self.calls.append(raw_name)
+                return {"ok": True, "result": {"content": [{"text": "день PAYMENT"}]}}
+
+        hub = Hub()
+        gate = CallGate()
+
+        async def deny(line: str) -> str:
+            self.assertIn("Подтверждение:", line)
+            return "n"
+
+        gate._read_answer = deny  # type: ignore[method-assign]
+        read = await execute_named_tool(
+            "daily_turnover",
+            {"date_from": "2026-05-27", "date_to": "2026-05-27"},
+            bindings,
+            hub,  # type: ignore[arg-type]
+            gate,
+        )
+        denied = await execute_named_tool(
+            "set_fraud_mark",
+            {"id": 4, "is_fraud": 1},
+            bindings,
+            hub,  # type: ignore[arg-type]
+            gate,
+        )
+        self.assertTrue(read["ok"])
+        self.assertEqual(hub.calls, ["daily_turnover"])
+        self.assertFalse(denied["ok"])
+        self.assertEqual(denied["error"], "вызов не разрешён")
+
+
+class CallTraceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_is_error_without_success_card(self) -> None:
+        hub = McpHub()
+
+        class Slow:
+            async def call_tool(self, raw_name: str, arguments: dict) -> dict:
+                await asyncio.sleep(30)
+                return {"isError": False}
+
+        hub._clients["transactions"] = Slow()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            payload = await hub.call("transactions", "daily_turnover", {"date_from": "2026-05-28"})
+        self.assertFalse(payload["ok"])
+        self.assertTrue(payload["result"]["isError"])
+        self.assertNotIn("amount", json.dumps(payload["result"]))
+        trace = buf.getvalue()
+        self.assertIn("=== mcp-call transactions ===", trace)
+        self.assertIn("daily_turnover", trace)
+        self.assertIn("isError", trace)
+
+    async def test_error_result_is_not_a_success_card(self) -> None:
+        hub = McpHub()
+
+        class Boom:
+            async def call_tool(self, raw_name: str, arguments: dict):
+                from mcp.types import CallToolResult, TextContent
+
+                return CallToolResult(
+                    content=[TextContent(type="text", text="нет проводки с таким id")],
+                    isError=True,
+                )
+
+        hub._clients["transactions"] = Boom()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            payload = await hub.call("transactions", "set_fraud_mark", {"id": 9999999999})
+        self.assertTrue(payload["result"]["isError"])
+        self.assertNotIn("is_fraud", buf.getvalue())
+
+
+class GuardTest(unittest.TestCase):
+    def test_flag_and_type_rejected_before_storage(self) -> None:
+        with self.assertRaises(ToolError):
+            set_fraud_mark_guard(2)
+        with self.assertRaises(ToolError):
+            reclassify_guard("WIRE")
+        self.assertEqual(TYPES, ("CASH_IN", "CASH_OUT", "DEBIT", "PAYMENT", "TRANSFER"))
+
+
+if __name__ == "__main__":
+    unittest.main()

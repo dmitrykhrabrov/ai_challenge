@@ -1,0 +1,32 @@
+{
+  "id": "dialog-chat-20261122-202239-32a102",
+  "title": "Анкета чата",
+  "style": "подробно",
+  "format": "с кодом",
+  "tone": "неформально",
+  "constraints": [],
+  "notes": [],
+  "history": [
+    {
+      "field": "style",
+      "value": "подробно",
+      "origin": "dialog",
+      "source": "choice",
+      "source_session": "chat-20261122-202239-32a102"
+    },
+    {
+      "field": "format",
+      "value": "с кодом",
+      "origin": "dialog",
+      "source": "choice",
+      "source_session": "chat-20261122-202239-32a102"
+    },
+    {
+      "field": "tone",
+      "value": "неформально",
+      "origin": "dialog",
+      "source": "choice",
+      "source_session": "chat-20261122-202239-32a102"
+    }
+  ]
+}

@@ -38,7 +38,14 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
 .\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_day8.json --engine edge
 ```
 
-День 9 — сжатие контекста (`script_day9.json`). Рекомендуемый порядок:
+Текущий порядок после успешного прогона тестировщика: продукт пишет озвучку по протоколу и запускает запись с голосом одной командой. Разбор прогона агентом не запускается.
+
+```powershell
+$env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
+.\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_day16.json --no-analyze --engine edge
+```
+
+День 9 — сжатие контекста (`script_day9.json`). Прежний порядок, когда после записи ещё звали агента:
 
 ```powershell
 # 1) запись экрана → авторазбор DeepSeek-агентом (промпт из analyze_prompt /
@@ -103,7 +110,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"
 .\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_day11.json --engine edge
 ```
 
-День 12 — анкета выдачи (`script_day12.json`): пропуск и заполнение анкеты, десять вопросов в одном чате, два контрастных профиля и три варианта при противоречии. В сценарии есть `analyze_prompt`, поэтому после записи сам стартует разбор агентом и озвучка не начинается.
+День 12 — анкета выдачи (`script_day12.json`): пропуск и заполнение анкеты, десять вопросов в одном чате, два контрастных профиля и три варианта при противоречии. Запуск с `--no-analyze`: экран и озвучка идут одной командой, разбор агентом не стартует.
 
 ```powershell
 $env:PLAYWRIGHT_BROWSERS_PATH = "$env:LOCALAPPDATA\ms-playwright"

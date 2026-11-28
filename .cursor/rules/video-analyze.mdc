@@ -1,0 +1,19 @@
+---
+description: После успешного прогона продукт пишет озвучку и запускает запись с голосом одной командой
+globs: video/script*.json,video/build_demo.py,video/post_record_analyze.py,prompts/day*_analyze_for_voiceover.txt
+alwaysApply: false
+---
+
+# Запись и озвучка дня
+
+Озвучку пишет продукт по пройденному прогону тестировщика, до запуска записи. Поля `narration`, `narration_before`, `narration_after`. Реплику пользователя не меняет и не подсказывает модели, какой инструмент вызвать.
+
+Отдельный разбор прогона агентом после записи не запускать. `analyze_prompt` для закрытия дня не нужен.
+
+Успешный протокол закрывается одной командой, без паузы на пользователя. Она снимает экран и сразу клеит озвучку:
+
+```
+.\.venv\Scripts\python.exe -u video\build_demo.py --script video\script_dayN.json --no-analyze --engine edge
+```
+
+`--skip-record` не второй обязательный шаг. `--analyze`, `--analyze-only` и авторазбор по `analyze_prompt` в этот запуск не входят.

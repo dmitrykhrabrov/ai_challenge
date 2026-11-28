@@ -5,6 +5,7 @@
   "viewport": { "width": 1280, "height": 720 },
   "voice": "ru-RU-SvetlanaNeural",
   "voice_rate": "-5%",
+  "analyze_prompt": "prompts/day7_analyze_for_voiceover.txt",
   "steps": [
     {
       "id": "intro",

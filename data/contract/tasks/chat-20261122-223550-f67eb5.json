@@ -1,0 +1,15 @@
+{
+  "state": "planning",
+  "step": "await_source",
+  "pause": false,
+  "source_name": "",
+  "api": {},
+  "selected": [],
+  "draft": {},
+  "questions": [],
+  "answers": {},
+  "supplier_requested": false,
+  "document": "",
+  "validation": {},
+  "last_reject": ""
+}

@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 import httpx
@@ -27,7 +28,7 @@ def _client_kwargs() -> dict[str, Any]:
     return kwargs
 
 
-async def chat_completion_messages(
+def assemble_chat_payload(
     messages: list[dict[str, Any]],
     *,
     reasoning_effort: str | None = None,
@@ -39,10 +40,8 @@ async def chat_completion_messages(
     tools: list[dict[str, Any]] | None = None,
     tool_choice: str | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Низкоуровневый chat/completions: готовый список messages (+ tools)."""
-    api_key = require_api_key()
+    """Тело, которое уходит в chat/completions: messages и, если переданы, tools."""
     effort = (reasoning_effort or DEFAULT_REASONING_EFFORT).strip().lower()
-
     payload: dict[str, Any] = {
         "model": DEEPSEEK_MODEL,
         "messages": messages,
@@ -68,6 +67,42 @@ async def chat_completion_messages(
         payload["tools"] = tools
         # auto — безопасный дефолт; required в thinking у DeepSeek часто 400
         payload["tool_choice"] = tool_choice if tool_choice is not None else "auto"
+    return payload
+
+
+def emit_request_body(payload: dict[str, Any]) -> None:
+    from app.mcp_hub import write_stdout
+
+    write_stdout("\n=== request-body ===\n" + json.dumps(payload, ensure_ascii=False))
+
+
+async def chat_completion_messages(
+    messages: list[dict[str, Any]],
+    *,
+    reasoning_effort: str | None = None,
+    max_tokens: int | None = None,
+    stop: str | list[str] | None = None,
+    response_format: str | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    tools: list[dict[str, Any]] | None = None,
+    tool_choice: str | dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Низкоуровневый chat/completions: готовый список messages (+ tools)."""
+    api_key = require_api_key()
+    payload = assemble_chat_payload(
+        messages,
+        reasoning_effort=reasoning_effort,
+        max_tokens=max_tokens,
+        stop=stop,
+        response_format=response_format,
+        temperature=temperature,
+        top_p=top_p,
+        tools=tools,
+        tool_choice=tool_choice,
+    )
+    if payload.get("tools") is not None:
+        emit_request_body(payload)
 
     headers = {
         "Authorization": f"Bearer {api_key}",
