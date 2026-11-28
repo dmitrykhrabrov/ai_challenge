@@ -14,6 +14,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -130,13 +132,32 @@ def _wait_ai_done(page, timeout_s: float, stats_before: str = "") -> None:
         print(f"WARNING: wait AI done timeout ({timeout_s}s): {exc}", flush=True)
 
 
-def record(script_path: Path) -> Path:
+MIN_VIDEO_KB = 50
+
+
+def task_id_for(script_path: Path) -> str:
+    """day17 для video/script_day17.json, day0 если номера в имени нет."""
+    match = re.search(r"day(\d+)", script_path.stem)
+    return f"day{int(match.group(1))}" if match else "day0"
+
+
+def record(script_path: Path, *, keep_failed: bool = False) -> Path:
+    """Запись ролика. Папка живёт, только если получился годный screen.webm."""
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    run_dir = OUT_DIR / f"{task_id_for(script_path)}_{time.strftime('%Y%m%d_%H%M%S')}"
+    try:
+        return _record_into(script_path, run_dir)
+    except BaseException:
+        if not keep_failed:
+            shutil.rmtree(run_dir, ignore_errors=True)
+        raise
+
+
+def _record_into(script_path: Path, run_dir: Path) -> Path:
     _ensure_browsers_path()
     from playwright.sync_api import sync_playwright
 
     script = _load_script(script_path)
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    run_dir = OUT_DIR / time.strftime("%Y%m%d_%H%M%S")
     run_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = run_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -505,11 +526,9 @@ def record(script_path: Path) -> Path:
     video_src.replace(video_path)
 
     size_kb = video_path.stat().st_size / 1024
-    if size_kb < 50:
-        print(
-            f"WARNING: screen.webm слишком маленький ({size_kb:.1f} KiB) — "
-            "возможно снова пустой кадр. Смотри debug_*.png в run_dir.",
-            flush=True,
+    if size_kb < MIN_VIDEO_KB:
+        raise SystemExit(
+            f"пустой ролик: screen.webm {size_kb:.1f} KiB < {MIN_VIDEO_KB} KiB"
         )
 
     (run_dir / "timeline.json").write_text(
@@ -553,8 +572,13 @@ def main() -> int:
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser()
     parser.add_argument("--script", type=Path, default=DEFAULT_SCRIPT)
+    parser.add_argument(
+        "--keep-failed",
+        action="store_true",
+        help="Оставить папку после неудачной записи (для разбора)",
+    )
     args = parser.parse_args()
-    record(args.script)
+    record(args.script, keep_failed=args.keep_failed)
     return 0
 
 

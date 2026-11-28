@@ -72,6 +72,11 @@ def main() -> int:
         default="auto",
         help="TTS: auto|edge|windows",
     )
+    parser.add_argument(
+        "--keep-failed",
+        action="store_true",
+        help="Оставить папку после неудачной записи (для разбора)",
+    )
     args = parser.parse_args()
 
     if args.analyze_only:
@@ -88,7 +93,7 @@ def main() -> int:
         if not run_dir.is_dir():
             raise SystemExit(f"нет run_dir: {run_dir}")
     else:
-        run_dir = record(script_path)
+        run_dir = record(script_path, keep_failed=args.keep_failed)
         print(f"\nRECORD_ONLY run_dir: {run_dir}", flush=True)
 
         do_analyze = False
@@ -120,8 +125,18 @@ def main() -> int:
         if args.record_only or do_analyze:
             return 0
 
-    build_voice(run_dir, engine=args.engine)
-    out = mux(run_dir)
+    try:
+        build_voice(run_dir, engine=args.engine)
+        out = mux(run_dir)
+    except (SystemExit, Exception) as exc:  # noqa: BLE001
+        print(f"\nFAILED: {exc}", flush=True)
+        print(f"Ролик не собран. Папка сохранена: {run_dir}", flush=True)
+        print(
+            "Перезапуск: .\\.venv\\Scripts\\python.exe -u video\\build_demo.py "
+            f"--skip-record {run_dir} --engine {args.engine}",
+            flush=True,
+        )
+        return 1
     print(f"\nDONE: {out}")
     return 0
 
