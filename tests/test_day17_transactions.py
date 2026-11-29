@@ -80,7 +80,7 @@ class StartupConnectTest(unittest.IsolatedAsyncioTestCase):
 
 
 class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
-    async def test_five_tools_reach_the_model_array(self) -> None:
+    async def test_nine_tools_reach_the_model_array(self) -> None:
         server = build_server()
         listed = await server.list_tools()
         records = []
@@ -102,6 +102,10 @@ class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
                 "set_fraud_mark",
                 "reclassify_type",
                 "delete_transaction",
+                "search_transactions",
+                "summarize_transactions",
+                "save_report",
+                "run_report_pipeline",
             ],
         )
         by_name = {item["name"]: item for item in records}
@@ -125,19 +129,57 @@ class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
             set(by_name["delete_transaction"]["inputSchema"]["properties"]),
             {"id"},
         )
+        self.assertEqual(
+            set(by_name["search_transactions"]["inputSchema"]["properties"]),
+            {"date_from", "date_to"},
+        )
+        self.assertEqual(
+            set(by_name["summarize_transactions"]["inputSchema"]["properties"]),
+            {"date_from", "date_to", "rows"},
+        )
+        self.assertEqual(
+            set(by_name["save_report"]["inputSchema"]["properties"]),
+            {"report"},
+        )
+        self.assertEqual(
+            set(by_name["run_report_pipeline"]["inputSchema"]["properties"]),
+            {"date_from", "date_to"},
+        )
         for name in ("set_fraud_mark", "reclassify_type", "delete_transaction"):
             self.assertIn("После применения", by_name[name]["description"])
+        for name in (
+            "search_transactions",
+            "summarize_transactions",
+            "save_report",
+            "run_report_pipeline",
+        ):
+            self.assertTrue(by_name[name]["description"].strip())
+        self.assertIn("файл", by_name["run_report_pipeline"]["description"])
 
         merged, bindings = merge_tool_schemas(
             [],
             [ServerTools("transactions", True, "установлено", records)],
         )
         exposed = [item["function"]["name"] for item in merged]
-        for name in names:
+        for name in (
+            "daily_turnover",
+            "period_report",
+            "set_fraud_mark",
+            "reclassify_type",
+            "delete_transaction",
+            "search_transactions",
+            "run_report_pipeline",
+        ):
             self.assertIn(name, exposed)
+        self.assertNotIn("summarize_transactions", exposed)
+        self.assertNotIn("save_report", exposed)
         self.assertFalse(bindings["daily_turnover"].needs_confirm)
         self.assertFalse(bindings["period_report"].needs_confirm)
+        self.assertFalse(bindings["search_transactions"].needs_confirm)
         self.assertTrue(bindings["delete_transaction"].needs_confirm)
+        self.assertTrue(bindings["run_report_pipeline"].needs_confirm)
+        self.assertNotIn("summarize_transactions", bindings)
+        self.assertNotIn("save_report", bindings)
         self.assertIn("После применения", bindings["set_fraud_mark"].description)
 
 

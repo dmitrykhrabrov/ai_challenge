@@ -76,10 +76,19 @@ READ_NAMES = frozenset({
     "mail.read_message",
     "daily_turnover",
     "period_report",
+    "search_transactions",
 })
 
-# В массив не входят.
-BLOCK_NAMES = frozenset({"move_file", "git_push"})
+# В массив не входят. summarize_transactions и save_report — внутренние шаги пайплайна.
+BLOCK_NAMES = frozenset({
+    "move_file",
+    "git_push",
+    "summarize_transactions",
+    "save_report",
+})
+
+# Композитный инструмент: одна строка подтверждения на всю цепочку.
+PIPELINE_TOOL = "run_report_pipeline"
 
 # Одна реплика y на последовательную серию. git_reset и git_merge сюда не входят.
 GIT_SERIES = frozenset({"git_add", "git_commit", "git_create_branch", "git_checkout"})
@@ -122,6 +131,26 @@ def confirmation_description(raw_name: str, server_description: str) -> str:
     )
 
 
+def confirmation_line(
+    raw_name: str, description: str, arguments: dict[str, Any]
+) -> str:
+    """Текст строки подтверждения. Для пайплайна — по аргументам: период и путь .md."""
+    if raw_name != PIPELINE_TOOL:
+        return description
+    date_from = str(arguments.get("date_from") or "").strip() or "?"
+    date_to = str(arguments.get("date_to") or "").strip() or "?"
+    try:
+        from app.transactions_server import report_rel_path
+
+        path = report_rel_path(date_from, date_to)
+    except Exception:  # noqa: BLE001
+        path = "data/day19/report-<date_from>_<date_to>.md"
+    return (
+        f"запустить цепочку отчёта: чтение проводок с {date_from} по {date_to}, "
+        f"сводка по типам, запись файла {path}"
+    )
+
+
 @dataclass(frozen=True)
 class ToolBinding:
     kind: str
@@ -137,10 +166,15 @@ class CallGate:
     def __init__(self) -> None:
         self.series_open = False
 
-    async def permit(self, raw_name: str, description: str) -> bool:
+    async def permit(
+        self,
+        raw_name: str,
+        description: str,
+        arguments: dict[str, Any] | None = None,
+    ) -> bool:
         if raw_name in GIT_SERIES and self.series_open:
             return True
-        line = f"Подтверждение: {description}. y/n?"
+        line = f"Подтверждение: {confirmation_line(raw_name, description, arguments or {})}. y/n?"
         answer = await self._read_answer(line)
         allowed = answer == "y"
         if allowed and raw_name in GIT_SERIES:
@@ -326,6 +360,80 @@ def merge_tool_schemas(
     return tools, bindings
 
 
+def _pipeline_envelope(data: dict[str, Any]) -> dict[str, Any] | None:
+    """Конверт пайплайна из текстового content результата MCP."""
+    content = data.get("content")
+    if not isinstance(content, list):
+        return None
+    for item in content:
+        if not isinstance(item, dict) or item.get("type") != "text":
+            continue
+        text = item.get("text")
+        if not isinstance(text, str):
+            continue
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict) and "status" in parsed and "steps" in parsed:
+            return parsed
+    return None
+
+
+def _strip_report(data: dict[str, Any]) -> dict[str, Any]:
+    """Копия результата без полного report: в след уходит только конверт."""
+    stripped = json.loads(json.dumps(data, ensure_ascii=False))
+    for item in stripped.get("content") or []:
+        if not isinstance(item, dict) or item.get("type") != "text":
+            continue
+        try:
+            parsed = json.loads(item.get("text") or "")
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if isinstance(parsed, dict) and "report" in parsed:
+            parsed.pop("report", None)
+            item["text"] = json.dumps(parsed, ensure_ascii=False)
+    return stripped
+
+
+def _trace_value(value: Any) -> str:
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def pipeline_trace_body(envelope: dict[str, Any]) -> str:
+    lines = [
+        f"status: {_trace_value(envelope.get('status'))}",
+        f"completed: {_trace_value(envelope.get('completed'))}",
+        f"failed_step: {_trace_value(envelope.get('failed_step'))}",
+        f"code: {_trace_value(envelope.get('code'))}",
+        f"saved: {_trace_value(envelope.get('saved'))}",
+        f"count: {_trace_value(envelope.get('count'))}",
+        f"bytes: {_trace_value(envelope.get('bytes'))}",
+        f"checksum: {_trace_value(envelope.get('checksum'))}",
+        f"path: {_trace_value(envelope.get('path'))}",
+        "steps:",
+    ]
+    for step in envelope.get("steps") or []:
+        if not isinstance(step, dict):
+            continue
+        detail = []
+        if "count" in step:
+            detail.append(f"count={_trace_value(step.get('count'))}")
+        if "bytes" in step:
+            detail.append(f"bytes={_trace_value(step.get('bytes'))}")
+        if step.get("error"):
+            detail.append(f"error={step['error']}")
+        tail = f" {' '.join(detail)}" if detail else ""
+        lines.append(
+            f"  {_trace_value(step.get('step'))} {_trace_value(step.get('status'))}{tail}"
+        )
+    return "\n".join(lines)
+
+
 class McpHub:
     """Три соединения: filesystem, git, Яндекс Почта. Список снимается с сервера."""
 
@@ -415,10 +523,14 @@ class McpHub:
             data = {"isError": True, "content": [{"type": "text", "text": _safe_error(exc)}]}
         payload = {"ok": not bool(data.get("isError")), "result": data}
         if server_id == "transactions":
+            envelope = _pipeline_envelope(data) if raw_name == PIPELINE_TOOL else None
+            trace_data = _strip_report(data) if envelope is not None else data
             emit_trace(
                 "mcp-call transactions",
-                json.dumps({"name": raw_name, "result": data}, ensure_ascii=False),
+                json.dumps({"name": raw_name, "result": trace_data}, ensure_ascii=False),
             )
+            if envelope is not None:
+                emit_trace("day19-pipeline", pipeline_trace_body(envelope))
         return payload
 
     async def _connect(self, server_id: str) -> tuple[Client | None, str]:
@@ -501,7 +613,9 @@ async def execute_named_tool(
         raw_name = binding.raw_name if binding is not None else name
         return execute_tool(raw_name, arguments)
     if binding.needs_confirm:
-        allowed = await (gate or CallGate()).permit(binding.raw_name, binding.description)
+        allowed = await (gate or CallGate()).permit(
+            binding.raw_name, binding.description, arguments
+        )
         if not allowed:
             return {"ok": False, "error": "вызов не разрешён", "tool": name}
     if hub is None:
