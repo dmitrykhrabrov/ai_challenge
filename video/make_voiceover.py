@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 import subprocess
@@ -28,6 +29,14 @@ from pathlib import Path
 from ffmpeg_util import find_ffmpeg
 
 DEFAULT_VOICE = "ru-RU-SvetlanaNeural"
+
+# Кеш сегментов: готовый mp3 не пересинтезируется, пока текст, голос и темп те же.
+# Рядом с mp3 лежит sidecar .src с хешем — правка narration инвалидирует кеш.
+TTS_MIN_BYTES = 2000
+TTS_RETRY_ATTEMPTS = int(os.getenv("TTS_RETRY_ATTEMPTS", "8"))
+TTS_RETRY_BASE_S = float(os.getenv("TTS_RETRY_PAUSE_S", "15"))
+TTS_RETRY_MAX_S = 120.0
+TTS_EDGE_TIMEOUT_S = float(os.getenv("TTS_EDGE_TIMEOUT_S", "30"))
 
 
 def _probe_duration(ffmpeg: str, path: Path) -> float:
@@ -109,7 +118,43 @@ async def _synth_edge(text: str, voice: str, rate: str, out_mp3: Path) -> None:
         os.environ.pop(key, None)
     os.environ.setdefault("NO_PROXY", "*")
     communicate = edge_tts.Communicate(text, voice, rate=rate)
-    await communicate.save(str(out_mp3))
+    await asyncio.wait_for(communicate.save(str(out_mp3)), timeout=TTS_EDGE_TIMEOUT_S)
+
+
+def _tts_key(text: str, voice: str, rate: str) -> str:
+    """Хеш того, что делает mp3 другим: текст, голос, темп."""
+    return hashlib.sha1(f"{voice}|{rate}|{text}".encode("utf-8")).hexdigest()
+
+
+def _sidecar(out_mp3: Path) -> Path:
+    return out_mp3.with_name(out_mp3.name + ".src")
+
+
+def _cached(out_mp3: Path, key: str) -> bool:
+    """Готовый сегмент с тем же хешем: синтез не нужен."""
+    try:
+        if not out_mp3.is_file() or out_mp3.stat().st_size < TTS_MIN_BYTES:
+            return False
+        sidecar = _sidecar(out_mp3)
+        return sidecar.is_file() and sidecar.read_text(encoding="utf-8").strip() == key
+    except OSError:
+        return False
+
+
+def _remember(out_mp3: Path, key: str) -> None:
+    try:
+        _sidecar(out_mp3).write_text(key + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _forget(out_mp3: Path) -> None:
+    out_mp3.unlink(missing_ok=True)
+    _sidecar(out_mp3).unlink(missing_ok=True)
+
+
+def _retry_pause(attempt: int) -> float:
+    return min(TTS_RETRY_BASE_S * (2 ** attempt), TTS_RETRY_MAX_S)
 
 
 def synth(
@@ -124,6 +169,11 @@ def synth(
     text = " ".join(text.split())
     if not text:
         raise ValueError("пустой narration")
+
+    key = _tts_key(text, voice, rate)
+    if _cached(out_mp3, key):
+        print(f"  tts[cache]: {out_mp3.name}", flush=True)
+        return
 
     errors: list[str] = []
     engines = []
@@ -141,27 +191,34 @@ def synth(
             if eng == "edge":
                 saved = False
                 last_exc: Exception | None = None
-                for attempt in range(6):
+                for attempt in range(TTS_RETRY_ATTEMPTS):
                     try:
                         asyncio.run(_synth_edge(text, voice, rate, out_mp3))
                         saved = True
                         break
                     except Exception as exc:  # noqa: BLE001
                         last_exc = exc
-                        out_mp3.unlink(missing_ok=True)
-                        if attempt < 5:
-                            time.sleep(2.0 * (attempt + 1))
+                        _forget(out_mp3)
+                        if attempt < TTS_RETRY_ATTEMPTS - 1:
+                            pause = _retry_pause(attempt)
+                            print(
+                                f"  tts[edge]: {out_mp3.name} failed "
+                                f"({type(exc).__name__}), pause {pause:.0f}s",
+                                flush=True,
+                            )
+                            time.sleep(pause)
                 if not saved and last_exc is not None:
                     raise last_exc
             else:
                 _synth_windows(text, out_mp3, ffmpeg)
-            if out_mp3.is_file() and out_mp3.stat().st_size > 200:
+            if out_mp3.is_file() and out_mp3.stat().st_size >= TTS_MIN_BYTES:
+                _remember(out_mp3, key)
                 print(f"  tts[{eng}]: {out_mp3.name}", flush=True)
                 return
             errors.append(f"{eng}: empty file")
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{eng}: {exc}")
-            out_mp3.unlink(missing_ok=True)
+            _forget(out_mp3)
 
     raise SystemExit("TTS failed:\n  - " + "\n  - ".join(errors))
 
