@@ -473,7 +473,7 @@ async def chat_text(body: ChatRequest) -> str:
 
 
 @app.post("/agent", response_model=AgentResponse)
-async def agent(body: AgentRequest) -> AgentResponse:
+async def agent(body: AgentRequest, request: Request) -> AgentResponse:
     """Агент: цикл LLM ↔ tools + JSONL-сессия (день 7)."""
     try:
         result = await run_agent(
@@ -489,6 +489,7 @@ async def agent(body: AgentRequest) -> AgentResponse:
             tail_tokens=body.tail_tokens,
             context_window=body.context_window,
             profile_id=body.profile_id,
+            mcp_hub=getattr(request.app.state, "mcp_hub", None),
         )
     except Exception as exc:  # noqa: BLE001
         raise _agent_http_errors(exc) from exc
@@ -496,13 +497,13 @@ async def agent(body: AgentRequest) -> AgentResponse:
 
 
 @app.post("/agent/text", response_class=PlainTextResponse)
-async def agent_text(body: AgentRequest) -> str:
-    result = await agent(body)
+async def agent_text(body: AgentRequest, request: Request) -> str:
+    result = await agent(body, request)
     return result.answer
 
 
 @app.post("/agent/stream")
-async def agent_stream(body: AgentRequest) -> StreamingResponse:
+async def agent_stream(body: AgentRequest, request: Request) -> StreamingResponse:
     """SSE: live progress (llm/tools) + финальный result."""
 
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
@@ -526,6 +527,7 @@ async def agent_stream(body: AgentRequest) -> StreamingResponse:
                 context_window=body.context_window,
                 on_progress=on_progress,
                 profile_id=body.profile_id,
+                mcp_hub=getattr(request.app.state, "mcp_hub", None),
             )
             await queue.put(
                 {

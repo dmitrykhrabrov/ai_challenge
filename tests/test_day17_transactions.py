@@ -162,25 +162,26 @@ class ToolListAndRequestTest(unittest.IsolatedAsyncioTestCase):
         )
         exposed = [item["function"]["name"] for item in merged]
         for name in (
-            "daily_turnover",
-            "period_report",
-            "set_fraud_mark",
-            "reclassify_type",
-            "delete_transaction",
-            "search_transactions",
-            "run_report_pipeline",
+            "transactions_daily_turnover",
+            "transactions_period_report",
+            "transactions_set_fraud_mark",
+            "transactions_reclassify_type",
+            "transactions_delete_transaction",
+            "transactions_search_transactions",
+            "transactions_run_report_pipeline",
         ):
             self.assertIn(name, exposed)
-        self.assertNotIn("summarize_transactions", exposed)
-        self.assertNotIn("save_report", exposed)
-        self.assertFalse(bindings["daily_turnover"].needs_confirm)
-        self.assertFalse(bindings["period_report"].needs_confirm)
-        self.assertFalse(bindings["search_transactions"].needs_confirm)
-        self.assertTrue(bindings["delete_transaction"].needs_confirm)
-        self.assertTrue(bindings["run_report_pipeline"].needs_confirm)
-        self.assertNotIn("summarize_transactions", bindings)
-        self.assertNotIn("save_report", bindings)
-        self.assertIn("После применения", bindings["set_fraud_mark"].description)
+        self.assertNotIn("transactions_summarize_transactions", exposed)
+        self.assertNotIn("transactions_save_report", exposed)
+        self.assertNotIn("daily_turnover", exposed)
+        self.assertFalse(bindings["transactions_daily_turnover"].needs_confirm)
+        self.assertFalse(bindings["transactions_period_report"].needs_confirm)
+        self.assertFalse(bindings["transactions_search_transactions"].needs_confirm)
+        self.assertTrue(bindings["transactions_delete_transaction"].needs_confirm)
+        self.assertTrue(bindings["transactions_run_report_pipeline"].needs_confirm)
+        self.assertNotIn("transactions_summarize_transactions", bindings)
+        self.assertNotIn("transactions_save_report", bindings)
+        self.assertIn("После применения", bindings["transactions_set_fraud_mark"].description)
 
 
 class CallGateTest(unittest.IsolatedAsyncioTestCase):
@@ -215,14 +216,14 @@ class CallGateTest(unittest.IsolatedAsyncioTestCase):
 
         gate._read_answer = deny  # type: ignore[method-assign]
         read = await execute_named_tool(
-            "daily_turnover",
+            "transactions_daily_turnover",
             {"date_from": "2026-05-27", "date_to": "2026-05-27"},
             bindings,
             hub,  # type: ignore[arg-type]
             gate,
         )
         denied = await execute_named_tool(
-            "set_fraud_mark",
+            "transactions_set_fraud_mark",
             {"id": 4, "is_fraud": 1},
             bindings,
             hub,  # type: ignore[arg-type]
@@ -231,7 +232,10 @@ class CallGateTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(read["ok"])
         self.assertEqual(hub.calls, ["daily_turnover"])
         self.assertFalse(denied["ok"])
-        self.assertEqual(denied["error"], "вызов не разрешён")
+        self.assertEqual(denied["error_kind"], "not_allowed")
+        self.assertEqual(denied["executed"], False)
+        self.assertEqual(denied["server"], "transactions")
+        self.assertEqual(denied["effects"], [])
 
 
 class CallTraceTest(unittest.IsolatedAsyncioTestCase):
@@ -248,12 +252,16 @@ class CallTraceTest(unittest.IsolatedAsyncioTestCase):
         with contextlib.redirect_stdout(buf):
             payload = await hub.call("transactions", "daily_turnover", {"date_from": "2026-05-28"})
         self.assertFalse(payload["ok"])
-        self.assertTrue(payload["result"]["isError"])
-        self.assertNotIn("amount", json.dumps(payload["result"]))
+        self.assertEqual(payload["error_kind"], "timeout")
+        self.assertEqual(payload["executed"], "unknown")
+        self.assertEqual(payload["server"], "transactions")
+        self.assertEqual(payload["raw_name"], "daily_turnover")
+        self.assertEqual(payload["effects"], [])
+        self.assertNotIn("amount", json.dumps(payload, ensure_ascii=False))
         trace = buf.getvalue()
         self.assertIn("=== mcp-call transactions ===", trace)
         self.assertIn("daily_turnover", trace)
-        self.assertIn("isError", trace)
+        self.assertIn("timeout", trace)
 
     async def test_error_result_is_not_a_success_card(self) -> None:
         hub = McpHub()
@@ -271,8 +279,13 @@ class CallTraceTest(unittest.IsolatedAsyncioTestCase):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
             payload = await hub.call("transactions", "set_fraud_mark", {"id": 9999999999})
-        self.assertTrue(payload["result"]["isError"])
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["error_kind"], "tool_error")
+        self.assertEqual(payload["executed"], "unknown")
+        self.assertEqual(payload["server"], "transactions")
+        self.assertIn("нет проводки", payload["message"])
         self.assertNotIn("is_fraud", buf.getvalue())
+        self.assertIn("tool_error", buf.getvalue())
 
 
 class ConfirmAndStartupTest(unittest.IsolatedAsyncioTestCase):

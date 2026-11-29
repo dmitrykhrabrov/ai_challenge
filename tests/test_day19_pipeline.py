@@ -97,15 +97,17 @@ class ToolArrayTest(unittest.IsolatedAsyncioTestCase):
             [], [ServerTools("transactions", True, "установлено", records)]
         )
         exposed = [item["function"]["name"] for item in merged]
-        self.assertIn("search_transactions", exposed)
-        self.assertIn(PIPELINE_TOOL, exposed)
-        self.assertNotIn("summarize_transactions", exposed)
-        self.assertNotIn("save_report", exposed)
-        self.assertFalse(bindings["search_transactions"].needs_confirm)
-        self.assertTrue(bindings[PIPELINE_TOOL].needs_confirm)
-        self.assertIn("файл", bindings[PIPELINE_TOOL].description)
-        self.assertNotIn("summarize_transactions", bindings)
-        self.assertNotIn("save_report", bindings)
+        self.assertIn("transactions_search_transactions", exposed)
+        self.assertIn("transactions_" + PIPELINE_TOOL, exposed)
+        self.assertNotIn("transactions_summarize_transactions", exposed)
+        self.assertNotIn("transactions_save_report", exposed)
+        self.assertNotIn("search_transactions", exposed)
+        self.assertNotIn(PIPELINE_TOOL, exposed)
+        self.assertFalse(bindings["transactions_search_transactions"].needs_confirm)
+        self.assertTrue(bindings["transactions_" + PIPELINE_TOOL].needs_confirm)
+        self.assertIn("файл", bindings["transactions_" + PIPELINE_TOOL].description)
+        self.assertNotIn("transactions_summarize_transactions", bindings)
+        self.assertNotIn("transactions_save_report", bindings)
 
     async def test_one_confirmation_line_names_period_and_path(self) -> None:
         records = await _records(build_server())
@@ -133,8 +135,9 @@ class ToolArrayTest(unittest.IsolatedAsyncioTestCase):
 
         hub = Hub()
         gate = ScriptGate("y")
+        visible = "transactions_" + PIPELINE_TOOL
         result = await execute_named_tool(
-            PIPELINE_TOOL,
+            visible,
             {"date_from": PERIOD[0], "date_to": PERIOD[1]},
             bindings,
             hub,  # type: ignore[arg-type]
@@ -154,19 +157,22 @@ class ToolArrayTest(unittest.IsolatedAsyncioTestCase):
         denied_gate = ScriptGate("n")
         denied_hub = Hub()
         denied = await execute_named_tool(
-            PIPELINE_TOOL,
+            visible,
             {"date_from": PERIOD[0], "date_to": PERIOD[1]},
             bindings,
             denied_hub,  # type: ignore[arg-type]
             denied_gate,  # type: ignore[arg-type]
         )
         self.assertFalse(denied["ok"])
-        self.assertEqual(denied["error"], "вызов не разрешён")
+        self.assertEqual(denied["error_kind"], "not_allowed")
+        self.assertEqual(denied["server"], "transactions")
+        self.assertEqual(denied["executed"], False)
+        self.assertEqual(denied["effects"], [])
         self.assertEqual(denied_hub.calls, [])
         self.assertEqual(len(denied_gate.lines), 1)
 
         read = await execute_named_tool(
-            "search_transactions",
+            "transactions_search_transactions",
             {"date_from": PERIOD[0], "date_to": PERIOD[1]},
             bindings,
             hub,  # type: ignore[arg-type]

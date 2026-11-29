@@ -13,7 +13,7 @@ import os
 import re
 import sys
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +27,7 @@ YANDEX_MAIL_OAUTH_ENV = "YANDEX_360_MAIL_OAUTH_TOKEN"
 # 2.4.0 этого пакета требует Node 24. 2026.1.14 — тот же сервер, без этого порога.
 FILESYSTEM_NPM = "@modelcontextprotocol/server-filesystem@2026.1.14"
 
-# Префикс пути к источнику схемы. Ставится только второй схеме с тем же сырым именем.
+# Префикс сервера из таблицы соединений. Ставится всегда, порядок серверов на имя не влияет.
 SOURCE_PREFIX = {
     "local": "local_",
     "filesystem": "filesystem_",
@@ -38,14 +38,128 @@ SOURCE_PREFIX = {
 
 SERVER_IDS = ("filesystem", "git", "yandex_mail", "transactions")
 TOOL_TIMEOUT_S = 10.0
+OPEN_TIMEOUT_S = 60.0
+LIST_TIMEOUT_S = 60.0
+
+# Отказ для проверки: сервер не поднимается, причина видна в заметке и в следе.
+DOWN_SERVERS_ENV = "DAY20_DOWN_SERVERS"
+DOWN_REASON = "отключён для проверки отказа"
+NO_TOKEN_REASON = "нет токена"
+
+# Тестовый хук подтверждения: auto-y подставляет ответ, не читая консоль.
+CONFIRM_ENV = "DAY20_CONFIRM"
+CONFIRM_AUTO_Y = "auto-y"
+
+# Заметка о состоянии серверов в context окна модели.
+NOTE_PREFIX = "MCP-серверы: "
+NOTE_LIMIT = 500
+NOTE_REASON_LIMIT = 160
+
+ERROR_KINDS = frozenset({
+    "server_unavailable",
+    "tool_error",
+    "timeout",
+    "unknown_tool",
+    "not_allowed",
+})
 
 # DeepSeek принимает в function.name только этот набор. Точка почтового имени сюда не входит.
 _MODEL_NAME_BAD = re.compile(r"[^a-zA-Z0-9_-]")
+_MODEL_NAME_OK = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
 
 
 def model_tool_name(raw_name: str) -> str:
     """Имя для массива tools. Сырое имя сервера не меняется."""
     return _MODEL_NAME_BAD.sub("_", raw_name)
+
+
+def server_prefix(server_id: str) -> str:
+    """Префикс из таблицы соединений. Новый сервер получает его без отдельной ветки."""
+    prefix = SOURCE_PREFIX.get(server_id)
+    if prefix:
+        return prefix
+    return model_tool_name(server_id) + "_"
+
+
+def visible_tool_name(server_id: str, raw_name: str) -> str:
+    """Видимое имя MCP-инструмента: префикс сервера плюс сырое имя после замены."""
+    return f"{server_prefix(server_id)}{model_tool_name(raw_name)}"
+
+
+def server_for_visible(name: str) -> tuple[str, str] | None:
+    """Обратный разбор: сервер по префиксу имени и остаток (видимое сырое имя)."""
+    matches = [
+        (server_id, server_prefix(server_id))
+        for server_id in SERVER_IDS
+        if name.startswith(server_prefix(server_id))
+    ]
+    if not matches:
+        return None
+    server_id, prefix = max(matches, key=lambda item: len(item[1]))
+    return server_id, name[len(prefix):]
+
+
+def error_envelope(
+    error_kind: str,
+    *,
+    server: str | None = None,
+    tool: str | None = None,
+    raw_name: str | None = None,
+    executed: bool | str = False,
+    message: str = "",
+) -> dict[str, Any]:
+    """Структурированный отказ MCP-вызова вместо {"ok": false, "result": {...}}."""
+    if error_kind not in ERROR_KINDS:
+        raise ValueError(f"неизвестный error_kind: {error_kind}")
+    return {
+        "ok": False,
+        "error_kind": error_kind,
+        "server": server,
+        "tool": tool,
+        "raw_name": raw_name,
+        "executed": executed,
+        "effects": [],
+        "message": _one_line(_mask_secrets(message)),
+    }
+
+
+def _mask_secrets(text: str) -> str:
+    token = os.getenv(YANDEX_MAIL_OAUTH_ENV, "").strip()
+    if token:
+        text = text.replace(token, "***")
+    return text
+
+
+def _one_line(text: str, limit: int = NOTE_REASON_LIMIT) -> str:
+    line = " ".join(str(text or "").split())
+    if len(line) > limit:
+        line = line[: limit - 1] + "…"
+    return line
+
+
+def down_server_ids() -> set[str]:
+    """DAY20_DOWN_SERVERS читается при open(). Неизвестные id игнорируются."""
+    raw = os.getenv(DOWN_SERVERS_ENV, "").strip()
+    if not raw:
+        return set()
+    known = set(SERVER_IDS)
+    return {item.strip() for item in raw.split(",") if item.strip() in known}
+
+
+def servers_note(servers: list[ServerTools]) -> str:
+    """Строка заметки в порядке таблицы, не длиннее 500 символов."""
+    parts: list[str] = []
+    for server in servers:
+        if server.connected:
+            state = "работает"
+        else:
+            reason = _one_line(_mask_secrets(server.detail or "неизвестная причина"))
+            state = f"недоступен — {reason}"
+        parts.append(f"{server.server_id} — {state}")
+    text = NOTE_PREFIX + "; ".join(parts) + "."
+    if len(text) > NOTE_LIMIT:
+        text = text[: NOTE_LIMIT - 1] + "…"
+    return text
 
 
 # Простое чтение закреплённых версий: в массив, вызов без отдельного подтверждения.
@@ -183,6 +297,8 @@ class CallGate:
 
     async def _read_answer(self, line: str) -> str:
         write_stdout(line)
+        if os.getenv(CONFIRM_ENV, "").strip() == CONFIRM_AUTO_Y:
+            return "y"
         return (await asyncio.to_thread(read_confirmation_line)).strip()
 
 
@@ -256,11 +372,7 @@ def mail_http_client(token: str) -> Any:
 
 
 def _safe_error(exc: BaseException) -> str:
-    text = f"{type(exc).__name__}: {exc}"
-    token = os.getenv(YANDEX_MAIL_OAUTH_ENV, "").strip()
-    if token:
-        text = text.replace(token, "***")
-    return text
+    return _one_line(_mask_secrets(f"{type(exc).__name__}: {exc}"))
 
 
 def _tool_record(tool: Any) -> dict[str, Any]:
@@ -290,17 +402,21 @@ def merge_tool_schemas(
     local_schemas: list[dict[str, Any]],
     servers: list[ServerTools],
 ) -> tuple[list[dict[str, Any]], dict[str, ToolBinding]]:
-    """Все схемы реестра, затем схемы списков серверов.
+    """Все схемы реестра, затем схемы списков серверов в порядке таблицы.
 
-    Сырое имя, которое уже лежит в массиве, не заменяется.
-    Вторая схема остаётся под именем с префиксом своего источника.
+    Локальный реестр префикса не получает. Каждое MCP-имя всегда строится
+    как префикс сервера плюс сырое имя: занятость имени и порядок серверов
+    на него не влияют. Коллизия или длина больше 64 — отказ всей сборки,
+    нумерации `_2` нет.
     """
     tools: list[dict[str, Any]] = []
-    occupied: set[str] = set()
     bindings: dict[str, ToolBinding] = {}
+    conflicts: list[str] = []
+    bad_names: list[str] = []
 
     def place(
         schema: dict[str, Any],
+        visible: str,
         source_id: str,
         raw_name: str,
         kind: str,
@@ -308,22 +424,18 @@ def merge_tool_schemas(
         needs_confirm: bool = False,
         description: str = "",
     ) -> None:
+        if not _MODEL_NAME_OK.fullmatch(visible):
+            bad_names.append(visible)
+            return
+        if visible in bindings:
+            conflicts.append(visible)
+            return
         function = dict(schema.get("function") or {})
-        visible = model_tool_name(raw_name)
-        exposed = visible
-        if exposed in occupied:
-            prefix = SOURCE_PREFIX[source_id]
-            exposed = f"{prefix}{visible}"
-            n = 2
-            while exposed in occupied:
-                exposed = f"{prefix}{visible}_{n}"
-                n += 1
-        function["name"] = exposed
+        function["name"] = visible
         if needs_confirm:
             function["description"] = description
         tools.append({"type": schema.get("type") or "function", "function": function})
-        occupied.add(exposed)
-        bindings[exposed] = ToolBinding(
+        bindings[visible] = ToolBinding(
             kind=kind,
             raw_name=raw_name,
             server_id=source_id,
@@ -333,7 +445,7 @@ def merge_tool_schemas(
 
     for schema in local_schemas:
         raw_name = str((schema.get("function") or {}).get("name") or "")
-        place(schema, "local", raw_name, "local")
+        place(schema, model_tool_name(raw_name), "local", raw_name, "local")
     for server in servers:
         if not server.connected:
             continue
@@ -351,12 +463,20 @@ def merge_tool_schemas(
                     continue
             place(
                 schema,
+                visible_tool_name(server.server_id, raw_name),
                 server.server_id,
                 raw_name,
                 "mcp",
                 needs_confirm=needs_confirm,
                 description=description,
             )
+    problems: list[str] = []
+    if conflicts:
+        problems.append("коллизия имён: " + ", ".join(sorted(set(conflicts))))
+    if bad_names:
+        problems.append("имя не укладывается в 64 символа: " + ", ".join(sorted(set(bad_names))))
+    if problems:
+        raise ValueError("Сборка массива tools остановлена — " + "; ".join(problems))
     return tools, bindings
 
 
@@ -394,6 +514,16 @@ def _strip_report(data: dict[str, Any]) -> dict[str, Any]:
             parsed.pop("report", None)
             item["text"] = json.dumps(parsed, ensure_ascii=False)
     return stripped
+
+
+def _result_text(data: dict[str, Any]) -> str:
+    """Текст ошибки инструмента из content результата MCP."""
+    for item in data.get("content") or []:
+        if isinstance(item, dict) and item.get("type") == "text":
+            text = str(item.get("text") or "").strip()
+            if text:
+                return text
+    return ""
 
 
 def _trace_value(value: Any) -> str:
@@ -434,17 +564,67 @@ def pipeline_trace_body(envelope: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+class ServerNotStarted(Exception):
+    """Соединение не начиналось: отключено переменной или нет токена."""
+
+
+@dataclass
+class _Runtime:
+    """Одно соединение: свой стек закрытия и своя задача открытия/остановки."""
+
+    server_id: str
+    ready: asyncio.Event = field(default_factory=asyncio.Event)
+    stop: asyncio.Event = field(default_factory=asyncio.Event)
+    task: asyncio.Task | None = None
+    stack: AsyncExitStack | None = None
+    client: Any = None
+    records: list[dict[str, Any]] = field(default_factory=list)
+    detail: str = ""
+    connected: bool = False
+    opened: bool = False
+    closed: bool = False
+
+
 class McpHub:
-    """Три соединения: filesystem, git, Яндекс Почта. Список снимается с сервера."""
+    """Четыре соединения из таблицы. Один хаб на процесс, открытие параллельное."""
 
     def __init__(self) -> None:
         self.servers: list[ServerTools] = []
         self._clients: dict[str, Any] = {}
-        self._stack: AsyncExitStack | None = None
+        self._runtimes: dict[str, _Runtime] = {}
+        self._sdk: Any = None
+        self._closed = False
+
+    def _load_sdk(self) -> Any:
+        return _load_sdk()
+
+    def server(self, server_id: str) -> ServerTools | None:
+        return next((item for item in self.servers if item.server_id == server_id), None)
+
+    def is_available(self, server_id: str) -> bool:
+        entry = self.server(server_id)
+        if entry is None:
+            return server_id in self._clients
+        return bool(entry.connected and server_id in self._clients)
+
+    def unavailable_reason(self, server_id: str) -> str:
+        entry = self.server(server_id)
+        return entry.detail if entry is not None else "соединение не установлено"
+
+    def servers_note(self) -> str:
+        return servers_note(self.servers) if self.servers else ""
+
+    def mark_unavailable(self, server_id: str, detail: str) -> None:
+        entry = self.server(server_id)
+        if entry is None:
+            return
+        entry.connected = False
+        entry.detail = _one_line(_mask_secrets(detail))
 
     async def open(self) -> None:
+        self._closed = False
         try:
-            self._sdk = _load_sdk()
+            self._sdk = self._load_sdk()
         except Exception as exc:  # noqa: BLE001
             detail = _safe_error(exc)
             for server_id in SERVER_IDS:
@@ -454,106 +634,248 @@ class McpHub:
                     ServerTools(server_id=server_id, connected=False, detail=detail, tools=[])
                 )
             return
-        self._stack = AsyncExitStack()
-        await self._stack.__aenter__()
-        opened: list[tuple[str, Client | None]] = []
+        down = down_server_ids()
         for server_id in SERVER_IDS:
-            client, detail = await self._connect(server_id)
-            connected = client is not None
-            if connected and server_id == "transactions":
-                note = str(getattr(client, "instructions", "") or "").strip()
-                connect_body = "установлено" if not note else f"установлено\n{note}"
-            else:
-                connect_body = "установлено" if connected else f"не установлено: {detail}"
-            emit_trace(f"mcp-connect {server_id}", connect_body)
-            self.servers.append(
-                ServerTools(server_id=server_id, connected=connected, detail=detail, tools=[])
+            if server_id in down:
+                continue
+            runtime = _Runtime(server_id=server_id)
+            self._runtimes[server_id] = runtime
+            runtime.task = asyncio.create_task(
+                self._serve(runtime), name=f"mcp-open-{server_id}"
             )
-            opened.append((server_id, client))
+        for server_id in SERVER_IDS:
+            runtime = self._runtimes.get(server_id)
+            if runtime is not None:
+                await runtime.ready.wait()
+        for server_id in SERVER_IDS:
+            if server_id in down:
+                emit_trace(f"mcp-connect {server_id}", f"не установлено: {DOWN_REASON}")
+                self.servers.append(
+                    ServerTools(
+                        server_id=server_id,
+                        connected=False,
+                        detail=DOWN_REASON,
+                        tools=[],
+                    )
+                )
+                continue
+            runtime = self._runtimes[server_id]
+            if runtime.connected:
+                if server_id == "transactions":
+                    note = str(getattr(runtime.client, "instructions", "") or "").strip()
+                    connect_body = "установлено" if not note else f"установлено\n{note}"
+                else:
+                    connect_body = "установлено"
+                self.servers.append(
+                    ServerTools(
+                        server_id=server_id,
+                        connected=True,
+                        detail="установлено",
+                        tools=list(runtime.records),
+                    )
+                )
+                self._clients[server_id] = runtime.client
+            else:
+                emit_trace(
+                    f"mcp-connect {server_id}",
+                    f"не установлено: {runtime.detail}",
+                )
+                self.servers.append(
+                    ServerTools(
+                        server_id=server_id,
+                        connected=False,
+                        detail=runtime.detail,
+                        tools=[],
+                    )
+                )
+            if runtime.connected:
+                emit_trace(
+                    f"mcp-connect {server_id}",
+                    connect_body,
+                )
         by_id = {item.server_id: item for item in self.servers}
-        for server_id, client in opened:
-            if client is None:
+        for server_id in SERVER_IDS:
+            if server_id in down or not by_id[server_id].connected:
                 emit_trace(
                     f"mcp-list {server_id}",
                     "список не получен: соединение не установлено",
                 )
                 continue
-            try:
-                records = await self._list_tools(client)
-            except Exception as exc:  # noqa: BLE001
-                emit_trace(f"mcp-list {server_id}", f"список не получен: {_safe_error(exc)}")
-                by_id[server_id].connected = False
-                by_id[server_id].detail = _safe_error(exc)
-                continue
-            by_id[server_id].tools = records
-            self._clients[server_id] = client
             emit_trace(
                 f"mcp-list {server_id}",
-                json.dumps(records, ensure_ascii=False),
+                json.dumps(by_id[server_id].tools, ensure_ascii=False),
             )
+
+    async def _serve(self, runtime: _Runtime) -> None:
+        """Открыть соединение и держать стек до close() в этой же задаче."""
+        stack = AsyncExitStack()
+        await stack.__aenter__()
+        runtime.stack = stack
+        try:
+            try:
+                client = await asyncio.wait_for(
+                    self._create_client(runtime.server_id, stack),
+                    timeout=OPEN_TIMEOUT_S,
+                )
+            except ServerNotStarted as exc:
+                runtime.detail = str(exc) or "не установлено"
+            except TimeoutError:
+                runtime.opened = True
+                runtime.detail = f"таймаут открытия {OPEN_TIMEOUT_S:.0f} с"
+            except Exception as exc:  # noqa: BLE001
+                runtime.opened = True
+                runtime.detail = _safe_error(exc)
+            else:
+                runtime.client = client
+                runtime.opened = True
+                try:
+                    runtime.records = await asyncio.wait_for(
+                        self._list_tools(client), timeout=LIST_TIMEOUT_S
+                    )
+                except TimeoutError:
+                    runtime.detail = "таймаут списка инструментов"
+                except Exception as exc:  # noqa: BLE001
+                    runtime.detail = _safe_error(exc)
+                else:
+                    runtime.connected = True
+                    runtime.detail = "установлено"
+        finally:
+            runtime.ready.set()
+        await runtime.stop.wait()
+        try:
+            await stack.aclose()
+        except Exception:  # noqa: BLE001
+            pass
+        runtime.closed = True
 
     async def close(self) -> None:
-        stack = self._stack
-        self._stack = None
+        if self._closed:
+            return
+        self._closed = True
+        lines: list[str] = []
+        for server_id in reversed(SERVER_IDS):
+            runtime = self._runtimes.get(server_id)
+            if runtime is None:
+                lines.append(f"{server_id} не открывалось")
+                continue
+            runtime.stop.set()
+            if runtime.task is not None:
+                try:
+                    await runtime.task
+                except Exception:  # noqa: BLE001
+                    pass
+            lines.append(f"{server_id} {'закрыто' if runtime.opened else 'не открывалось'}")
         self._clients.clear()
-        if stack is not None:
-            await stack.aclose()
+        emit_trace("mcp-close", "\n".join(lines))
 
-    async def call(self, server_id: str, raw_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    async def call(
+        self,
+        server_id: str,
+        raw_name: str,
+        arguments: dict[str, Any],
+        *,
+        tool_name: str | None = None,
+    ) -> dict[str, Any]:
+        visible = tool_name or visible_tool_name(server_id, raw_name)
+        entry = self.server(server_id)
         client = self._clients.get(server_id)
-        if client is None:
-            return {
-                "ok": False,
-                "error": "соединение не установлено",
-                "server": server_id,
-                "tool": raw_name,
-            }
-        try:
-            if server_id == "transactions":
-                result = await asyncio.wait_for(
-                    client.call_tool(raw_name, arguments),
-                    timeout=TOOL_TIMEOUT_S,
-                )
-            else:
-                result = await client.call_tool(raw_name, arguments)
-            data = result.model_dump(mode="json", by_alias=True, exclude_none=True)
-        except TimeoutError:
-            data = {"isError": True, "content": [{"type": "text", "text": "таймаут"}]}
-        except Exception as exc:  # noqa: BLE001
-            data = {"isError": True, "content": [{"type": "text", "text": _safe_error(exc)}]}
-        payload = {"ok": not bool(data.get("isError")), "result": data}
-        if server_id == "transactions":
-            envelope = _pipeline_envelope(data) if raw_name == PIPELINE_TOOL else None
-            trace_data = _strip_report(data) if envelope is not None else data
-            emit_trace(
-                "mcp-call transactions",
-                json.dumps({"name": raw_name, "result": trace_data}, ensure_ascii=False),
+        if (entry is not None and not entry.connected) or client is None:
+            reason = entry.detail if entry is not None else "соединение не установлено"
+            self._trace_call(server_id, visible, raw_name, False, "server_unavailable")
+            return error_envelope(
+                "server_unavailable",
+                server=server_id,
+                tool=visible,
+                raw_name=raw_name,
+                executed=False,
+                message=f"сервер {server_id} недоступен: {reason}",
             )
+        try:
+            result = await asyncio.wait_for(
+                client.call_tool(raw_name, arguments),
+                timeout=TOOL_TIMEOUT_S,
+            )
+            data = (
+                result.model_dump(mode="json", by_alias=True, exclude_none=True)
+                if hasattr(result, "model_dump")
+                else result
+            )
+            if not isinstance(data, dict):
+                data = {"content": [{"type": "text", "text": str(data)}]}
+        except TimeoutError:
+            self._trace_call(server_id, visible, raw_name, False, "timeout")
+            return error_envelope(
+                "timeout",
+                server=server_id,
+                tool=visible,
+                raw_name=raw_name,
+                executed="unknown",
+                message=f"таймаут вызова {TOOL_TIMEOUT_S:.0f} с",
+            )
+        except Exception as exc:  # noqa: BLE001
+            detail = _safe_error(exc)
+            self.mark_unavailable(server_id, detail)
+            self._trace_call(server_id, visible, raw_name, False, "server_unavailable")
+            return error_envelope(
+                "server_unavailable",
+                server=server_id,
+                tool=visible,
+                raw_name=raw_name,
+                executed=False,
+                message=f"сервер {server_id} недоступен: {detail}",
+            )
+        if data.get("isError"):
+            self._trace_call(server_id, visible, raw_name, False, "tool_error")
+            return error_envelope(
+                "tool_error",
+                server=server_id,
+                tool=visible,
+                raw_name=raw_name,
+                executed="unknown",
+                message=_result_text(data) or "ошибка инструмента",
+            )
+        self._trace_call(server_id, visible, raw_name, True, None, data)
+        return {"ok": True, "result": data}
+
+    def _trace_call(
+        self,
+        server_id: str,
+        visible: str,
+        raw_name: str,
+        ok: bool,
+        error_kind: str | None,
+        result: dict[str, Any] | None = None,
+    ) -> None:
+        body: dict[str, Any] = {
+            "name": visible,
+            "server": server_id,
+            "raw_name": raw_name,
+            "ok": ok,
+        }
+        if not ok:
+            body["error_kind"] = error_kind
+        if result is not None and server_id == "transactions":
+            envelope = _pipeline_envelope(result) if raw_name == PIPELINE_TOOL else None
+            body["result"] = _strip_report(result) if envelope is not None else result
             if envelope is not None:
                 emit_trace("day19-pipeline", pipeline_trace_body(envelope))
-        return payload
+        emit_trace(f"mcp-call {server_id}", json.dumps(body, ensure_ascii=False))
 
-    async def _connect(self, server_id: str) -> tuple[Client | None, str]:
-        try:
-            if server_id == "yandex_mail":
-                return await self._connect_mail()
-            return await self._connect_stdio(server_id), "установлено"
-        except Exception as exc:  # noqa: BLE001
-            return None, _safe_error(exc)
+    async def _create_client(self, server_id: str, stack: AsyncExitStack) -> Any:
+        if server_id == "yandex_mail":
+            return await self._connect_mail(stack)
+        return await self._connect_stdio(server_id, stack)
 
-    async def _connect_mail(self) -> tuple[Client | None, str]:
+    async def _connect_mail(self, stack: AsyncExitStack) -> Any:
         token = os.getenv(YANDEX_MAIL_OAUTH_ENV, "").strip()
         if not token:
-            return None, "нет токена"
-        assert self._stack is not None
+            raise ServerNotStarted(NO_TOKEN_REASON)
         _httpx2, Client, _stdio, streamable_http_client = self._sdk
-        http_client = await self._stack.enter_async_context(mail_http_client(token))
+        http_client = await stack.enter_async_context(mail_http_client(token))
         transport = streamable_http_client(YANDEX_MAIL_MCP_URL, http_client=http_client)
-        client = await self._stack.enter_async_context(Client(transport))
-        return client, "установлено"
+        return await stack.enter_async_context(Client(transport))
 
-    async def _connect_stdio(self, server_id: str) -> Client:
-        assert self._stack is not None
+    async def _connect_stdio(self, server_id: str, stack: AsyncExitStack) -> Any:
         _httpx2, Client, StdioServerParameters, _http = self._sdk
         if server_id == "filesystem":
             params = StdioServerParameters(
@@ -575,7 +897,7 @@ class McpHub:
                 args=["-m", "mcp_server_git", "--repository", str(ROOT)],
                 cwd=str(ROOT),
             )
-        return await self._stack.enter_async_context(Client(params))
+        return await stack.enter_async_context(Client(params))
 
     async def _list_tools(self, client: Any) -> list[dict[str, Any]]:
         records: list[dict[str, Any]] = []
@@ -596,6 +918,24 @@ def _load_sdk() -> tuple[Any, Any, Any, Any]:
     return httpx2, Client, StdioServerParameters, streamable_http_client
 
 
+def _hub_available(hub: McpHub | None, server_id: str) -> bool:
+    if hub is None:
+        return False
+    checker = getattr(hub, "is_available", None)
+    if callable(checker):
+        return bool(checker(server_id))
+    return True
+
+
+def _hub_reason(hub: McpHub | None, server_id: str) -> str:
+    if hub is None:
+        return "соединение не установлено"
+    reason = getattr(hub, "unavailable_reason", None)
+    if callable(reason):
+        return str(reason(server_id))
+    return "соединение не установлено"
+
+
 async def execute_named_tool(
     name: str,
     arguments: dict[str, Any],
@@ -605,19 +945,60 @@ async def execute_named_tool(
 ) -> dict[str, Any]:
     """Имя из ответа модели: реестр дня 6 локально, имя списка MCP — через сервер.
 
-    Имя с подтверждением на сервер не уходит, пока ответ на строку не `y`.
-    Заблокированное имя в bindings нет, на сервер оно не вызывается.
+    Доступность проверяется до строки подтверждения: у недоступного сервера
+    строки нет, сразу server_unavailable и executed: false. Имя с известным
+    префиксом недоступного сервера тоже даёт server_unavailable, а не
+    unknown_tool. Подмены другим сервером или локальным инструментом нет.
     """
     binding = bindings.get(name)
-    if binding is None or binding.kind == "local":
-        raw_name = binding.raw_name if binding is not None else name
-        return execute_tool(raw_name, arguments)
-    if binding.needs_confirm:
-        allowed = await (gate or CallGate()).permit(
-            binding.raw_name, binding.description, arguments
+    if binding is not None and binding.kind == "local":
+        return execute_tool(binding.raw_name, arguments)
+    if binding is not None:
+        server_id = binding.server_id
+        if not _hub_available(hub, server_id):
+            return error_envelope(
+                "server_unavailable",
+                server=server_id,
+                tool=name,
+                raw_name=binding.raw_name,
+                executed=False,
+                message=f"сервер {server_id} недоступен: {_hub_reason(hub, server_id)}",
+            )
+        if binding.needs_confirm:
+            allowed = await (gate or CallGate()).permit(
+                binding.raw_name, binding.description, arguments
+            )
+            if not allowed:
+                return error_envelope(
+                    "not_allowed",
+                    server=server_id,
+                    tool=name,
+                    raw_name=binding.raw_name,
+                    executed=False,
+                    message="вызов не разрешён",
+                )
+        return await hub.call(  # type: ignore[union-attr]
+            server_id,
+            binding.raw_name,
+            arguments,
         )
-        if not allowed:
-            return {"ok": False, "error": "вызов не разрешён", "tool": name}
-    if hub is None:
-        return {"ok": False, "error": "соединение не установлено", "tool": name}
-    return await hub.call(binding.server_id, binding.raw_name, arguments)
+    parsed = server_for_visible(name)
+    if parsed is not None:
+        server_id, raw_name = parsed
+        if not _hub_available(hub, server_id):
+            return error_envelope(
+                "server_unavailable",
+                server=server_id,
+                tool=name,
+                raw_name=raw_name,
+                executed=False,
+                message=f"сервер {server_id} недоступен: {_hub_reason(hub, server_id)}",
+            )
+    return error_envelope(
+        "unknown_tool",
+        server=None,
+        tool=name,
+        raw_name=None,
+        executed=False,
+        message=f"неизвестный инструмент: {name}",
+    )

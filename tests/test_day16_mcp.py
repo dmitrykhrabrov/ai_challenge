@@ -37,7 +37,7 @@ def _schema(name: str, marker: str) -> dict:
 
 
 class MergeAndBodyTest(unittest.TestCase):
-    def test_registry_stays_and_collision_gets_prefix(self) -> None:
+    def test_registry_stays_and_mcp_always_gets_prefix(self) -> None:
         local = list(TOOL_SCHEMAS)
         local_names = [(item["function"]["name"]) for item in local]
         servers = [
@@ -73,7 +73,8 @@ class MergeAndBodyTest(unittest.TestCase):
         self.assertEqual(bindings[prefixed].kind, "mcp")
         self.assertEqual(bindings[prefixed].raw_name, "calculator")
         self.assertEqual(bindings[prefixed].server_id, "git")
-        self.assertEqual(bindings["git_status"].raw_name, "git_status")
+        self.assertEqual(bindings["git_git_status"].raw_name, "git_status")
+        self.assertNotIn("git_status", names)
         self.assertNotIn("git_status", HANDLERS)
         self.assertNotIn(prefixed, HANDLERS)
 
@@ -105,8 +106,8 @@ class MergeAndBodyTest(unittest.TestCase):
         ]
         merged, bindings = merge_tool_schemas(local, servers)
         names = [item["function"]["name"] for item in merged]
-        self.assertEqual(names[1], "list_dir")
-        self.assertEqual(bindings["list_dir"].server_id, "filesystem")
+        self.assertEqual(names[1], "filesystem_list_dir")
+        self.assertEqual(bindings["filesystem_list_dir"].server_id, "filesystem")
         prefixed = SOURCE_PREFIX["git"] + "list_dir"
         self.assertEqual(names[2], prefixed)
         self.assertEqual(bindings[prefixed].server_id, "git")
@@ -140,7 +141,10 @@ class MergeAndBodyTest(unittest.TestCase):
         prefixed = SOURCE_PREFIX["yandex_mail"] + "mail_list_folders"
         self.assertIn(prefixed, names)
         self.assertEqual(bindings[prefixed].raw_name, "mail.list_folders")
-        self.assertEqual(bindings["mail_delete_message"].raw_name, "mail.delete_message")
+        self.assertEqual(
+            bindings["yandex-mail_mail_delete_message"].raw_name,
+            "mail.delete_message",
+        )
         self.assertNotIn(".", "".join(names))
 
 
@@ -219,32 +223,39 @@ class FilterTest(unittest.TestCase):
             "confluence_pages",
         ):
             self.assertIn(local_name, names)
-        self.assertIn("list_directory", names)
-        self.assertIn("git_status", names)
-        self.assertIn("mail_read_message", names)
+        self.assertIn("filesystem_list_directory", names)
+        self.assertIn("git_git_status", names)
+        self.assertIn("yandex-mail_mail_read_message", names)
         self.assertNotIn("move_file", names)
+        self.assertNotIn("filesystem_move_file", names)
         self.assertNotIn("git_push", names)
-        self.assertIn("edit_file", names)
-        self.assertIn("write_file", names)
-        self.assertIn("git_reset", names)
-        self.assertIn("git_add", names)
-        self.assertIn("mail_delete_message", names)
+        self.assertNotIn("git_git_push", names)
+        self.assertIn("filesystem_edit_file", names)
+        self.assertIn("filesystem_write_file", names)
+        self.assertIn("git_git_reset", names)
+        self.assertIn("git_git_add", names)
+        self.assertIn("yandex-mail_mail_delete_message", names)
         self.assertNotIn("mail.read_message", names)
         self.assertNotIn("mail.delete_message", names)
         by_name = {item["function"]["name"]: item["function"]["description"] for item in merged}
-        self.assertTrue(by_name["edit_file"].strip())
-        self.assertIn("не откат коммитов", by_name["git_reset"])
-        self.assertIn("Корзину", by_name["mail_delete_message"])
-        self.assertEqual(bindings["mail_read_message"].raw_name, "mail.read_message")
-        self.assertEqual(bindings["mail_delete_message"].raw_name, "mail.delete_message")
+        self.assertTrue(by_name["filesystem_edit_file"].strip())
+        self.assertIn("не откат коммитов", by_name["git_git_reset"])
+        self.assertIn("Корзину", by_name["yandex-mail_mail_delete_message"])
+        self.assertEqual(
+            bindings["yandex-mail_mail_read_message"].raw_name, "mail.read_message"
+        )
+        self.assertEqual(
+            bindings["yandex-mail_mail_delete_message"].raw_name,
+            "mail.delete_message",
+        )
         for name in names:
             self.assertRegex(name, r"^[a-zA-Z0-9_-]+$")
-        self.assertEqual(by_name["write_file"], "пишет файл на диск")
-        self.assertFalse(bindings["list_directory"].needs_confirm)
-        self.assertTrue(bindings["edit_file"].needs_confirm)
-        self.assertTrue(bindings["git_add"].needs_confirm)
-        self.assertNotIn("move_file", bindings)
-        self.assertNotIn("git_push", bindings)
+        self.assertEqual(by_name["filesystem_write_file"], "пишет файл на диск")
+        self.assertFalse(bindings["filesystem_list_directory"].needs_confirm)
+        self.assertTrue(bindings["filesystem_edit_file"].needs_confirm)
+        self.assertTrue(bindings["git_git_add"].needs_confirm)
+        self.assertNotIn("filesystem_move_file", bindings)
+        self.assertNotIn("git_git_push", bindings)
 
 
 class ScriptGate(CallGate):
@@ -282,7 +293,7 @@ class DispatchTest(unittest.IsolatedAsyncioTestCase):
 
         hub = Hub()
         local = await execute_named_tool("calculator", {"expression": "17*24"}, bindings, hub)  # type: ignore[arg-type]
-        mcp = await execute_named_tool("git_status", {}, bindings, hub)  # type: ignore[arg-type]
+        mcp = await execute_named_tool("git_git_status", {}, bindings, hub)  # type: ignore[arg-type]
         self.assertEqual(local.get("result"), 408)
         self.assertEqual(hub.calls, [("git", "git_status", {})])
         self.assertTrue(mcp.get("ok"))
@@ -314,20 +325,21 @@ class DispatchTest(unittest.IsolatedAsyncioTestCase):
 
         hub = Hub()
         denied = ScriptGate([])
-        refused = await execute_named_tool("git_add", {}, bindings, hub, denied)  # type: ignore[arg-type]
+        refused = await execute_named_tool("git_git_add", {}, bindings, hub, denied)  # type: ignore[arg-type]
         self.assertFalse(refused.get("ok"))
+        self.assertEqual(refused.get("error_kind"), "not_allowed")
         self.assertEqual(hub.calls, [])
         self.assertTrue(denied.lines[0].startswith("Подтверждение:"))
         self.assertIn("y/n?", denied.lines[0])
 
-        blocked = await execute_named_tool("move_file", {}, bindings, hub, ScriptGate(["y"]))  # type: ignore[arg-type]
+        blocked = await execute_named_tool("git_move_file", {}, bindings, hub, ScriptGate(["y"]))  # type: ignore[arg-type]
         self.assertFalse(blocked.get("ok"))
         self.assertEqual(hub.calls, [])
 
         gate = ScriptGate(["y", "n"])
-        added = await execute_named_tool("git_add", {}, bindings, hub, gate)  # type: ignore[arg-type]
-        committed = await execute_named_tool("git_commit", {}, bindings, hub, gate)  # type: ignore[arg-type]
-        reset = await execute_named_tool("git_reset", {}, bindings, hub, gate)  # type: ignore[arg-type]
+        added = await execute_named_tool("git_git_add", {}, bindings, hub, gate)  # type: ignore[arg-type]
+        committed = await execute_named_tool("git_git_commit", {}, bindings, hub, gate)  # type: ignore[arg-type]
+        reset = await execute_named_tool("git_git_reset", {}, bindings, hub, gate)  # type: ignore[arg-type]
         self.assertTrue(added.get("ok"))
         self.assertTrue(committed.get("ok"))
         self.assertEqual(hub.calls, ["git_add", "git_commit"])
@@ -345,7 +357,7 @@ class DispatchTest(unittest.IsolatedAsyncioTestCase):
             )
         ]
         merged, bindings = merge_tool_schemas([], servers)
-        self.assertEqual(merged[0]["function"]["name"], "mail_list_folders")
+        self.assertEqual(merged[0]["function"]["name"], "yandex-mail_mail_list_folders")
 
         class Hub:
             def __init__(self) -> None:
@@ -356,7 +368,7 @@ class DispatchTest(unittest.IsolatedAsyncioTestCase):
                 return {"ok": True, "result": {}}
 
         hub = Hub()
-        result = await execute_named_tool("mail_list_folders", {}, bindings, hub)  # type: ignore[arg-type]
+        result = await execute_named_tool("yandex-mail_mail_list_folders", {}, bindings, hub)  # type: ignore[arg-type]
         self.assertTrue(result.get("ok"))
         self.assertEqual(hub.calls, [("yandex_mail", "mail.list_folders")])
 
