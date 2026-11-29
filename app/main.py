@@ -29,13 +29,23 @@ from app import session_store
 
 @asynccontextmanager
 async def app_lifespan(_app: FastAPI):
-    """След соединения MCP печатается при старте процесса, до первого Send."""
+    """След соединения MCP печатается при старте процесса, до первого Send.
+
+    Планировщик дня 18 стартует после hub и останавливается раньше его:
+    своя задача и свой Stdio-клиент, в массив tools модели не попадает.
+    """
+    from app.scheduler import Scheduler
+
     hub = McpHub()
     _app.state.mcp_hub = hub
+    scheduler = Scheduler()
+    _app.state.day18_scheduler = scheduler
     await hub.open()
+    await scheduler.start()
     try:
         yield
     finally:
+        await scheduler.stop()
         await hub.close()
 
 

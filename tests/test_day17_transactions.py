@@ -293,6 +293,7 @@ class ConfirmAndStartupTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_app_lifespan_opens_hub_before_yield(self) -> None:
         import app.main as main_module
+        import app.scheduler as scheduler_module
 
         order: list[str] = []
 
@@ -303,14 +304,26 @@ class ConfirmAndStartupTest(unittest.IsolatedAsyncioTestCase):
             async def close(self) -> None:
                 order.append("close")
 
+        class SchedulerStub:
+            async def start(self) -> None:
+                order.append("scheduler-start")
+
+            async def stop(self) -> None:
+                order.append("scheduler-stop")
+
         saved = main_module.McpHub
+        saved_scheduler = scheduler_module.Scheduler
         main_module.McpHub = Hub  # type: ignore[misc, assignment]
+        scheduler_module.Scheduler = SchedulerStub  # type: ignore[misc, assignment]
         try:
             async with main_module.app_lifespan(main_module.app):
                 order.append("ready")
         finally:
             main_module.McpHub = saved
-        self.assertEqual(order, ["open", "ready", "close"])
+            scheduler_module.Scheduler = saved_scheduler
+        self.assertEqual(
+            order, ["open", "scheduler-start", "ready", "scheduler-stop", "close"]
+        )
 
 
 class GuardTest(unittest.TestCase):

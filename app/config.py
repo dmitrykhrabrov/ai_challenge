@@ -59,6 +59,21 @@ def tape_window_presets() -> list[dict[str, int | str]]:
     ]
 
 
+# День 18 — планировщик: расписание сбора и отчёта, файл накопителя.
+DAY18_COLLECT_CRON = os.getenv("DAY18_COLLECT_CRON", "5 1 * * *").strip() or "5 1 * * *"
+DAY18_REPORT_CRON = os.getenv("DAY18_REPORT_CRON", "15 1 * * *").strip() or "15 1 * * *"
+
+
+def day18_db_path() -> Path:
+    """Файл накопителя планировщика: DAY18_DB_PATH или data/day18/scheduler.sqlite3."""
+    explicit = os.getenv("DAY18_DB_PATH", "").strip()
+    root = Path(__file__).resolve().parents[1]
+    if explicit:
+        path = Path(explicit)
+        return path if path.is_absolute() else root / path
+    return root / "data" / "day18" / "scheduler.sqlite3"
+
+
 def clamp_tape_window(value: int | None) -> int:
     """None — окно модели. Число обрезается сверху окном модели."""
     if value is None:
