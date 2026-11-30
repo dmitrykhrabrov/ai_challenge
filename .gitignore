@@ -66,3 +66,6 @@ data/day18/
 
 # pytest tmp (TEMP указывает внутрь workspace)
 pytest-of-*/
+
+# локальный бэкап перед чисткой
+.backup/
