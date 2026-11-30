@@ -11,15 +11,17 @@ import os
 import sys
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
-from app.mcp.names import YANDEX_MAIL_MCP_URL, YANDEX_MAIL_OAUTH_ENV
-
-ROOT = Path(__file__).resolve().parents[2]
+from app import config
+from app.config import (
+    MCP_FILESYSTEM_NPM as FILESYSTEM_NPM,
+    ROOT,
+)
+from app.mcp.names import YANDEX_MAIL_MCP_URL
 
 # 2.4.0 этого пакета требует Node 24. 2026.1.14 — тот же сервер, без этого порога.
-FILESYSTEM_NPM = "@modelcontextprotocol/server-filesystem@2026.1.14"
+# Значение живёт в app.config; имя оставлено прежним для app.mcp_hub.
 
 NO_TOKEN_REASON = "нет токена"
 
@@ -59,7 +61,10 @@ def mail_http_client(token: str) -> Any:
 
     return httpx2.AsyncClient(
         headers={"Authorization": f"OAuth {token}"},
-        timeout=httpx2.Timeout(30.0, read=300.0),
+        timeout=httpx2.Timeout(
+            config.MCP_MAIL_HTTP_TIMEOUT_S,
+            read=config.MCP_MAIL_HTTP_READ_TIMEOUT_S,
+        ),
     )
 
 
@@ -100,7 +105,7 @@ async def connect_mail(
     sdk: tuple[Any, Any, Any, Any],
     stack: AsyncExitStack,
 ) -> Any:
-    token = os.getenv(YANDEX_MAIL_OAUTH_ENV, "").strip()
+    token = config.yandex_mail_oauth_token()
     if not token:
         raise ServerNotStarted(NO_TOKEN_REASON)
     _httpx2, Client, _stdio, streamable_http_client = sdk

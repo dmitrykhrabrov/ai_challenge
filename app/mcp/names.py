@@ -9,8 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-YANDEX_MAIL_MCP_URL = "https://mcp.360.yandex.net/v1/mail/mcp"
-YANDEX_MAIL_OAUTH_ENV = "YANDEX_360_MAIL_OAUTH_TOKEN"
+from app.config import YANDEX_MAIL_MCP_URL, YANDEX_MAIL_OAUTH_ENV
 
 # Префикс сервера из таблицы соединений. Ставится всегда, порядок серверов на имя не влияет.
 SOURCE_PREFIX = {

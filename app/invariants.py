@@ -11,6 +11,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from app.config import INVARIANTS_PATH
+
 _LOCK = threading.Lock()
 _KEYS = ("language", "doc", "diagram", "abuse", "repeat", "block", "passed")
 _CMD = re.compile(r"^/invariant\s+([a-z_]+)\s+(\S.*?)\s*$", re.IGNORECASE)
@@ -38,7 +40,7 @@ _DOCS = (
 def _path(base_dir: Path | None) -> Path:
     if base_dir is not None:
         return Path(base_dir) / "invariants.md"
-    return Path(__file__).resolve().parent.parent / "data" / "invariants.md"
+    return INVARIANTS_PATH
 
 
 def _default_text() -> str:

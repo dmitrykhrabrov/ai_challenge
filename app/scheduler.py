@@ -19,16 +19,21 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Awaitable, Callable
 
-from app.config import DAY18_COLLECT_CRON, DAY18_REPORT_CRON, day18_db_path
+from app.config import (
+    DAY18_COLLECT_CRON,
+    DAY18_REPORT_CRON,
+    ROOT,
+    SCHEDULER_ERROR_RETRY_S,
+    SCHEDULER_RECONNECT_S as RECONNECT_S,
+    SCHEDULER_TOOL_TIMEOUT_S as TOOL_TIMEOUT_S,
+    day18_db_path,
+)
 from app.mcp_hub import emit_trace
 from app.transactions_server import TYPES
 
-ROOT = Path(__file__).resolve().parents[1]
-
 SLOT_FMT = "%Y-%m-%dT%H:%M"
 FIRST_JOURNAL_DAY = date(2026, 5, 27)
-TOOL_TIMEOUT_S = 10.0
-RECONNECT_S = 5.0
+# TOOL_TIMEOUT_S/RECONNECT_S — из app.config; имена прежние.
 # Окно состояния: вся база, без угадывания первого слота.
 WINDOW_FROM = "1970-01-01T00:00"
 WINDOW_TO = "2999-12-31T23:59"
@@ -624,7 +629,7 @@ class Scheduler:
                 raise
             except Exception as exc:  # noqa: BLE001
                 emit_trace("scheduler-error", f"{type(exc).__name__}: {exc}")
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(SCHEDULER_ERROR_RETRY_S)
 
     async def stop(self) -> None:
         task = self._task

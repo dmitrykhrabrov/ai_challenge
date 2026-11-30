@@ -6,10 +6,9 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
-from app.mcp.names import YANDEX_MAIL_OAUTH_ENV
+from app import config
 
 NOTE_REASON_LIMIT = 160
 
@@ -47,7 +46,7 @@ def error_envelope(
 
 
 def mask_secrets(text: str) -> str:
-    token = os.getenv(YANDEX_MAIL_OAUTH_ENV, "").strip()
+    token = config.yandex_mail_oauth_token()
     if token:
         text = text.replace(token, "***")
     return text

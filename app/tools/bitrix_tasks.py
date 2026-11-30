@@ -2,22 +2,22 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import httpx
 
+from app import config
+
 
 def _httpx_kwargs() -> dict[str, Any]:
     kwargs: dict[str, Any] = {"timeout": 60.0}
-    proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY") or ""
+    proxy = config.http_proxy()
     if proxy:
         kwargs["proxy"] = proxy
-    ca = os.getenv("SSL_CA_BUNDLE", "").strip()
-    verify_raw = os.getenv("SSL_VERIFY", "true").strip().lower()
+    ca = config.ssl_ca_bundle()
     if ca:
         kwargs["verify"] = ca
-    elif verify_raw in {"0", "false", "no", "off"}:
+    elif config.ssl_verify_disabled():
         kwargs["verify"] = False
     return kwargs
 
@@ -81,7 +81,7 @@ def bitrix_tasks_search(
     status: int | None = None,
     limit: int = 20,
 ) -> dict[str, Any]:
-    webhook = os.getenv("BITRIX24_WEBHOOK_URL", "").strip().rstrip("/")
+    webhook = config.bitrix24_webhook_url()
     if not webhook:
         return {
             "ok": False,

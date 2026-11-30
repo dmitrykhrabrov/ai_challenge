@@ -7,13 +7,19 @@
 
 from __future__ import annotations
 
-import os
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
 import psycopg
 
+from app import config
+from app.config import (
+    TRANSACTIONS_CONNECT_TIMEOUT_S as CONNECT_TIMEOUT_S,
+    TRANSACTIONS_CSV_PATH as CSV_PATH,
+    TRANSACTIONS_EXPECTED_ROWS as EXPECTED_ROWS,
+    TRANSACTIONS_STATEMENT_TIMEOUT_MS as STATEMENT_TIMEOUT_MS,
+)
 from app.ports.transactions import (
     TYPES,
     JournalInfo,
@@ -21,10 +27,8 @@ from app.ports.transactions import (
     amount_text,
 )
 
-CSV_PATH = Path(r"C:\Users\khrabrov\Downloads\PS_20174392719_1491204439457_log.csv")
-EXPECTED_ROWS = 6_362_620
-STATEMENT_TIMEOUT_MS = 8_000
-CONNECT_TIMEOUT_S = 5
+# CSV_PATH/EXPECTED_ROWS/таймауты живут в app.config; имена оставлены прежними
+# для app.transactions_server и тестов.
 
 COPY_SQL = """
 COPY transaction (
@@ -60,13 +64,8 @@ CREATE TABLE IF NOT EXISTS transaction (
 
 
 def pg_settings() -> dict[str, Any]:
-    return {
-        "host": os.getenv("TRANSACTIONS_PGHOST", "127.0.0.1"),
-        "port": int(os.getenv("TRANSACTIONS_PGPORT", "5432")),
-        "dbname": os.getenv("TRANSACTIONS_PGDATABASE", "transactions"),
-        "user": os.getenv("TRANSACTIONS_PGUSER", "postgres"),
-        "password": os.getenv("TRANSACTIONS_PGPASSWORD", ""),
-    }
+    """Обёртка над app.config.pg_settings: прежняя точка подмены в тестах."""
+    return config.pg_settings()
 
 
 def connect(

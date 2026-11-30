@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import email
 import imaplib
-import os
 from datetime import datetime
 from email.header import decode_header
 from email.utils import parsedate_to_datetime
 from typing import Any
+
+from app import config
 
 SCHEMA: dict[str, Any] = {
     "type": "function",
@@ -79,9 +80,9 @@ def yandex_mail_search(
     folder: str = "INBOX",
     limit: int = 10,
 ) -> dict[str, Any]:
-    user = os.getenv("YANDEX_MAIL_USER", "").strip()
-    password = os.getenv("YANDEX_MAIL_APP_PASSWORD", "").strip()
-    host = os.getenv("YANDEX_IMAP_HOST", "imap.yandex.com").strip()
+    user = config.yandex_mail_user()
+    password = config.yandex_mail_app_password()
+    host = config.yandex_imap_host()
     if not user or not password:
         return {
             "ok": False,

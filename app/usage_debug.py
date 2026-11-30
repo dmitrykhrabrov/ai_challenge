@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 
+from app.config import USAGE_DEBUG_PATH as _PATH
+
 _LOCK = threading.Lock()
-_PATH = Path(__file__).resolve().parent.parent / "data" / "debug" / "llm_usage.jsonl"
+# _PATH — прежнее имя, значение из app.config.
 
 _CACHE_KEYS = (
     "prompt_cache_hit_tokens",

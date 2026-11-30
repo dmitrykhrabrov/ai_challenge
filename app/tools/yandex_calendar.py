@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import urlparse, unquote
@@ -10,11 +9,7 @@ from xml.etree import ElementTree as ET
 
 import httpx
 
-
-def _as_bool(value: str | None, default: bool = False) -> bool:
-    if value is None or value.strip() == "":
-        return default
-    return value.strip().lower() in {"1", "true", "yes", "on"}
+from app import config
 
 
 def _httpx_kwargs() -> dict[str, Any]:
@@ -24,15 +19,14 @@ def _httpx_kwargs() -> dict[str, Any]:
     Прокси только если YANDEX_CALDAV_USE_PROXY=true.
     """
     kwargs: dict[str, Any] = {"timeout": 60.0, "trust_env": False}
-    use_proxy = _as_bool(os.getenv("YANDEX_CALDAV_USE_PROXY"), default=False)
-    proxy = os.getenv("HTTPS_PROXY") or os.getenv("HTTP_PROXY") or ""
-    if use_proxy and proxy:
-        kwargs["proxy"] = proxy
-    ca = os.getenv("SSL_CA_BUNDLE", "").strip()
-    verify_raw = os.getenv("SSL_VERIFY", "true").strip().lower()
+    if config.yandex_caldav_use_proxy():
+        proxy = config.http_proxy()
+        if proxy:
+            kwargs["proxy"] = proxy
+    ca = config.ssl_ca_bundle()
     if ca:
         kwargs["verify"] = ca
-    elif verify_raw in {"0", "false", "no", "off"}:
+    elif config.ssl_verify_disabled():
         kwargs["verify"] = False
     return kwargs
 
@@ -118,14 +112,10 @@ def yandex_calendar_search(
     organizer: str | None = None,
     limit: int = 15,
 ) -> dict[str, Any]:
-    user = os.getenv("YANDEX_CALDAV_USER", "").strip() or os.getenv(
-        "YANDEX_MAIL_USER", ""
-    ).strip()
-    password = os.getenv("YANDEX_CALDAV_APP_PASSWORD", "").strip() or os.getenv(
-        "YANDEX_MAIL_APP_PASSWORD", ""
-    ).strip()
-    base = os.getenv("YANDEX_CALDAV_URL", "https://caldav.yandex.ru").rstrip("/")
-    calendar_path = os.getenv("YANDEX_CALENDAR_PATH", "").strip()
+    user = config.yandex_caldav_user()
+    password = config.yandex_caldav_app_password()
+    base = config.yandex_caldav_url()
+    calendar_path = config.yandex_calendar_path()
 
     if not user or not password:
         return {

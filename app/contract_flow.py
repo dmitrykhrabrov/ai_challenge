@@ -11,6 +11,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from app.config import CONTRACT_DIR, CONTRACT_PROMPT_PATH, CONTRACT_SAMPLE_PATH
+
 _TRIGGER = re.compile(r"составь договор", re.IGNORECASE)
 _CHOOSE = re.compile(r"беру|выбира", re.IGNORECASE)
 _SUPPLIER = re.compile(r"поставщик", re.IGNORECASE)
@@ -46,12 +48,8 @@ _TRANSITIONS: dict[tuple[str, str], str | None] = {
 }
 
 
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parent.parent
-
-
 def _store(base_dir: Path | None) -> Path:
-    root = base_dir if base_dir is not None else _repo_root() / "data" / "contract"
+    root = base_dir if base_dir is not None else CONTRACT_DIR
     folder = root / "tasks"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
@@ -106,14 +104,14 @@ def _save(session_id: str, task: dict[str, Any], *, base_dir: Path | None) -> No
 
 
 def playbook_text() -> str:
-    path = _repo_root() / "prompts" / "contract_analyst.md"
+    path = CONTRACT_PROMPT_PATH
     if not path.is_file():
         return ""
     return path.read_text(encoding="utf-8").strip()
 
 
 def sample_api_text() -> str:
-    path = _repo_root() / "data" / "contract" / "sample_api.md"
+    path = CONTRACT_SAMPLE_PATH
     if not path.is_file():
         return ""
     return path.read_text(encoding="utf-8")

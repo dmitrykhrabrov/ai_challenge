@@ -9,10 +9,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from contextlib import AsyncExitStack
 from typing import Any
 
+from app import config
+from app.config import (
+    DAY20_DOWN_SERVERS_ENV,
+    MCP_LIST_TIMEOUT_S as LIST_TIMEOUT_S,
+    MCP_OPEN_TIMEOUT_S as OPEN_TIMEOUT_S,
+    MCP_TOOL_TIMEOUT_S as TOOL_TIMEOUT_S,
+)
 from app.mcp import client as mcp_client
 from app.mcp import errors, names
 from app.mcp.client import ServerNotStarted, list_all_tools
@@ -26,18 +32,14 @@ from app.mcp.trace import (
     strip_report,
 )
 
-TOOL_TIMEOUT_S = 10.0
-OPEN_TIMEOUT_S = 60.0
-LIST_TIMEOUT_S = 60.0
-
 # Отказ для проверки: сервер не поднимается, причина видна в заметке и в следе.
-DOWN_SERVERS_ENV = "DAY20_DOWN_SERVERS"
+DOWN_SERVERS_ENV = DAY20_DOWN_SERVERS_ENV
 DOWN_REASON = "отключён для проверки отказа"
 
 
 def down_server_ids() -> set[str]:
     """DAY20_DOWN_SERVERS читается при open(). Неизвестные id игнорируются."""
-    raw = os.getenv(DOWN_SERVERS_ENV, "").strip()
+    raw = config.day20_down_servers()
     if not raw:
         return set()
     known = set(names.SERVER_IDS)

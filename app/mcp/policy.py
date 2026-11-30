@@ -8,9 +8,13 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from typing import Any
 
+from app import config
+from app.config import (
+    DAY20_CONFIRM_AUTO_Y as CONFIRM_AUTO_Y,
+    DAY20_CONFIRM_ENV as CONFIRM_ENV,
+)
 from app.mcp import console
 
 # Простое чтение закреплённых версий: в массив, вызов без отдельного подтверждения.
@@ -78,8 +82,7 @@ CONFIRM_TEXT = {
 }
 
 # Тестовый хук подтверждения: auto-y подставляет ответ, не читая консоль.
-CONFIRM_ENV = "DAY20_CONFIRM"
-CONFIRM_AUTO_Y = "auto-y"
+# Имя и значение — из app.config; CONFIRM_ENV/CONFIRM_AUTO_Y реэкспортированы выше.
 
 
 def mcp_admission(raw_name: str) -> str:
@@ -143,6 +146,6 @@ class CallGate:
 
     async def _read_answer(self, line: str) -> str:
         console.write_stdout(line)
-        if os.getenv(CONFIRM_ENV, "").strip() == CONFIRM_AUTO_Y:
+        if config.day20_confirm() == CONFIRM_AUTO_Y:
             return "y"
         return (await asyncio.to_thread(console.read_confirmation_line)).strip()

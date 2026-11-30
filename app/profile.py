@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from app import session_store
+from app.config import PROFILE_DIR
 
 _LOCK = threading.Lock()
 _SAFE = re.compile(r"[^a-zA-Z0-9._-]+")
@@ -131,10 +132,9 @@ CONTRAST_PROFILES: tuple[dict[str, Any], ...] = (
 
 def _root(base_dir: Path | None) -> Path:
     if base_dir is not None:
-        root = Path(base_dir)
+        folder = Path(base_dir) / "profiles"
     else:
-        root = Path(__file__).resolve().parent.parent / "data" / "memory"
-    folder = root / "profiles"
+        folder = PROFILE_DIR
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 

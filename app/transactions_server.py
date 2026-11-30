@@ -16,6 +16,13 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from app import config
+from app.config import (
+    DAY19_FAULT_STEP_ENV as DAY19_FAULT_ENV,
+    DAY19_REPORT_DIR as REPORT_DIR,
+    DAY19_REPORT_REL_DIR as REPORT_REL_DIR,
+    ROOT,
+)
 from app.ports.transactions import (
     TYPES,
     StorageError,
@@ -36,10 +43,7 @@ from app.repositories.transactions_pg import (
 # Прежнее имя сохраняется: его импортирует scheduler_server.
 _amount_text = amount_text
 
-ROOT = Path(__file__).resolve().parents[1]
-REPORT_DIR = ROOT / "data" / "day19"
-REPORT_REL_DIR = "data/day19"
-DAY19_FAULT_ENV = "DAY19_FAULT_STEP"
+# ROOT/REPORT_DIR/REPORT_REL_DIR/DAY19_FAULT_ENV — из app.config; имена прежние.
 PIPELINE_TOOL = "run_report_pipeline"
 
 def needs_reload(row_count: int) -> bool:
@@ -312,7 +316,7 @@ def save_markdown(report: Any) -> dict[str, Any]:
 
 
 def _fault_step() -> str:
-    return (os.getenv(DAY19_FAULT_ENV) or "").strip().lower()
+    return config.day19_fault_step()
 
 
 def _step_record(

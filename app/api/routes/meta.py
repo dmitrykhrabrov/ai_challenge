@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -15,6 +14,7 @@ from app.config import (
     AGENT_SUMMARIZE_EVERY,
     CONTEXT_WINDOW,
     DEEPSEEK_MODEL,
+    STATIC_DIR,
     USD_RUB_RATE,
     tape_window_presets,
 )
@@ -22,7 +22,7 @@ from app.config import (
 router = APIRouter()
 
 # Каталог статики: app/static. Тот же путь, что был в app/main.py.
-STATIC_DIR = Path(__file__).resolve().parents[2] / "static"
+# STATIC_DIR импортирован из app.config; имя оставлено прежним.
 
 
 @router.get("/health")

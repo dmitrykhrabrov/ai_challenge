@@ -17,6 +17,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from app import config
 from app.config import day18_db_path
 from app.transactions_server import _amount_text as amount_text
 from app.transactions_server import connect
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS run_fact (
 def _connect(db_path: str | Path) -> sqlite3.Connection:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), timeout=10.0)
+    conn = sqlite3.connect(str(path), timeout=config.SCHEDULER_SQLITE_TIMEOUT_S)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(DDL)
     conn.commit()

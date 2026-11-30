@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from app.config import CONTEXT_WINDOW
+from app.config import CONTEXT_WINDOW, MEMORY_DIR
 from app.context_compress import ContextPrepareResult, _dialog_api_messages, _emit
 from app.day10 import facts_for_request, message_tokens, role_suffix, session_role
 from app import session_store
@@ -110,7 +110,7 @@ def _root(base_dir: Path | None = None) -> Path:
     if base_dir is not None:
         root = Path(base_dir)
     else:
-        root = Path(__file__).resolve().parent.parent / "data" / "memory"
+        root = MEMORY_DIR
     root.mkdir(parents=True, exist_ok=True)
     return root
 

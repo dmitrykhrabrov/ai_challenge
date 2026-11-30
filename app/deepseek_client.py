@@ -6,6 +6,7 @@ import httpx
 from app.config import (
     DEEPSEEK_BASE_URL,
     DEEPSEEK_MODEL,
+    DEEPSEEK_TIMEOUT_S,
     DEFAULT_REASONING_EFFORT,
     HTTPS_PROXY,
     SSL_CA_BUNDLE,
@@ -15,7 +16,7 @@ from app.config import (
 
 
 def _client_kwargs() -> dict[str, Any]:
-    kwargs: dict[str, Any] = {"timeout": 90.0}
+    kwargs: dict[str, Any] = {"timeout": DEEPSEEK_TIMEOUT_S}
 
     if HTTPS_PROXY:
         kwargs["proxy"] = HTTPS_PROXY
