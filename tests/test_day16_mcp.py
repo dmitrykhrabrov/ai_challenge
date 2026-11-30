@@ -9,6 +9,8 @@ import json
 import os
 import unittest
 
+import pytest
+
 from app.deepseek_client import assemble_chat_payload, emit_request_body
 from app.mcp_hub import (
     ROOT,
@@ -383,6 +385,7 @@ class MailHeaderTest(unittest.TestCase):
             asyncio.run(client.aclose())
 
 
+@pytest.mark.live(needs="npx")
 class LiveServersTest(unittest.IsolatedAsyncioTestCase):
     async def test_connect_list_and_readonly_call(self) -> None:
         saved = os.environ.pop(YANDEX_MAIL_OAUTH_ENV, None)

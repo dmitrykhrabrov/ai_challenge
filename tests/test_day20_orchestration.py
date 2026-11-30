@@ -367,7 +367,7 @@ class ErrorEnvelopeTest(unittest.IsolatedAsyncioTestCase):
                 return {}
 
         hub = self._hub("transactions", Slow(["daily_turnover"]))
-        with mock.patch("app.mcp_hub.TOOL_TIMEOUT_S", 0.01):
+        with mock.patch("app.mcp.hub.TOOL_TIMEOUT_S", 0.01):
             result = await hub.call("transactions", "daily_turnover", {})
         self.assertEqual(result["error_kind"], "timeout")
         self.assertEqual(result["executed"], "unknown")
@@ -431,7 +431,7 @@ class ConfirmHookTest(unittest.IsolatedAsyncioTestCase):
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {"DAY20_CONFIRM": "auto-y"}):
             with mock.patch(
-                "app.mcp_hub.read_confirmation_line",
+                "app.mcp.console.read_confirmation_line",
                 side_effect=AssertionError("консоль не читается"),
             ):
                 with contextlib.redirect_stdout(buf):
@@ -447,7 +447,7 @@ class ConfirmHookTest(unittest.IsolatedAsyncioTestCase):
         buf = io.StringIO()
         with mock.patch.dict(os.environ, {"DAY20_CONFIRM": ""}):
             with mock.patch(
-                "app.mcp_hub.read_confirmation_line", return_value="y\n"
+                "app.mcp.console.read_confirmation_line", return_value="y\n"
             ) as reader:
                 with contextlib.redirect_stdout(buf):
                     allowed = await gate.permit("git_add", "в индекс")
@@ -466,7 +466,7 @@ class ConfirmHookTest(unittest.IsolatedAsyncioTestCase):
         manual_gate = CallGate()
         manual_out = io.StringIO()
         with mock.patch.dict(os.environ, {"DAY20_CONFIRM": ""}):
-            with mock.patch("app.mcp_hub.read_confirmation_line", return_value="y\n"):
+            with mock.patch("app.mcp.console.read_confirmation_line", return_value="y\n"):
                 with contextlib.redirect_stdout(manual_out):
                     manual_allowed = await manual_gate.permit("git_add", "в индекс")
                     manual_series = await manual_gate.permit("git_commit", "коммит")

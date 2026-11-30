@@ -9,6 +9,8 @@ import json
 import unittest
 from decimal import Decimal
 
+import pytest
+
 from mcp.server.mcpserver.exceptions import ToolError
 
 from app.mcp_hub import (
@@ -62,7 +64,8 @@ class JournalLoadTest(unittest.TestCase):
         self.assertIn("example_id_4 14", text)
 
 
-class StartupConnectTest(unittest.IsolatedAsyncioTestCase):
+@pytest.mark.live(needs="pg")
+class StartupConnectLiveTest(unittest.IsolatedAsyncioTestCase):
     async def test_lifespan_publishes_journal_report(self) -> None:
         server = build_server()
         async with server.settings.lifespan(server):
@@ -73,6 +76,8 @@ class StartupConnectTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("example_id_1", text)
         self.assertIn("example_id_4", text)
 
+
+class StartupConnectTest(unittest.TestCase):
     def test_public_instructions_stay_readable(self) -> None:
         server = build_server()
         publish_startup(server, "строк 6362620")
