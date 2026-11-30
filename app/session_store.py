@@ -6,7 +6,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -14,6 +17,24 @@ from typing import Any
 
 from app.config import AGENT_SESSION_DIR, DEEPSEEK_MODEL
 from app.pricing import estimate_usage_cost
+
+try:  # POSIX
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None  # type: ignore[assignment]
+
+try:  # Windows
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None  # type: ignore[assignment]
+
+# Один писатель на файл: потоковый замок + межпроцессный замок на сам файл.
+# На Windows байт блокировки лежит далеко за данными, чтобы не мешать чтению.
+_FILE_LOCK_OFFSET = 1 << 30
+_THREAD_LOCKS_GUARD = threading.Lock()
+_THREAD_LOCKS: dict[str, threading.Lock] = {}
+# path -> (inode, размер файла, следующий seq); ускоряет append до O(1).
+_SEQ_CACHE: dict[str, tuple[int, int, int]] = {}
 
 
 def _utc_now() -> str:
@@ -59,6 +80,103 @@ def next_seq(events: list[dict[str, Any]]) -> int:
     return max(int(e.get("seq") or 0) for e in events) + 1
 
 
+def _thread_lock_for(path: Path) -> threading.Lock:
+    key = str(path)
+    with _THREAD_LOCKS_GUARD:
+        lock = _THREAD_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _THREAD_LOCKS[key] = lock
+        return lock
+
+
+def _lock_file(f: Any) -> None:
+    """Эксклюзивный межпроцессный замок на файл сессии."""
+    if msvcrt is not None:
+        deadline = time.monotonic() + 30.0
+        while True:
+            f.seek(_FILE_LOCK_OFFSET)
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.005)
+    elif fcntl is not None:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def _unlock_file(f: Any) -> None:
+    if msvcrt is not None:
+        f.seek(_FILE_LOCK_OFFSET)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    elif fcntl is not None:
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def _read_last_seq(f: Any, size: int) -> int | None:
+    """seq последней целой JSONL-строки. Читает с конца, а не весь файл."""
+    if size <= 0:
+        return None
+    block = 64 * 1024
+    end = size
+    carry = b""
+    fallback: int | None = None
+    while end > 0:
+        start = max(0, end - block)
+        f.seek(start)
+        data = f.read(end - start) + carry
+        parts = data.split(b"\n")
+        if start > 0:
+            carry = parts[0]
+            parts = parts[1:]
+        for raw in reversed(parts):
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                parsed = json.loads(raw)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(parsed, dict):
+                continue
+            try:
+                return int(parsed.get("seq"))
+            except (TypeError, ValueError):
+                # Событие без seq старый next_seq считал как seq=0.
+                fallback = 0
+                continue
+        if start == 0:
+            return fallback
+        end = start
+    return fallback
+
+
+def _next_seq_locked(f: Any, key: str) -> int:
+    st = os.fstat(f.fileno())
+    cached = _SEQ_CACHE.get(key)
+    if cached is not None and cached[0] == st.st_ino and cached[1] == st.st_size:
+        # Файл не менялся с прошлой записи: seq известен без чтения.
+        return cached[2]
+    last = _read_last_seq(f, st.st_size)
+    candidate = 0 if last is None else last + 1
+    if cached is not None and cached[0] == st.st_ino and st.st_size >= cached[1]:
+        candidate = max(candidate, cached[2])
+    return candidate
+
+
+def _ensure_line_boundary(f: Any) -> None:
+    """Обрезанная последняя строка после краша не должна склеиваться с новой."""
+    f.seek(0, os.SEEK_END)
+    if f.tell() <= 0:
+        return
+    f.seek(-1, os.SEEK_END)
+    if f.read(1) not in {b"\n", b"\r"}:
+        f.seek(0, os.SEEK_END)
+        f.write(os.linesep.encode("utf-8"))
+
+
 def append_event(
     session_id: str,
     event: dict[str, Any],
@@ -67,16 +185,36 @@ def append_event(
 ) -> dict[str, Any]:
     """Append one JSONL line. seq/id/ts/v проставляются, если нет."""
     path = session_path(session_id, base_dir=base_dir)
-    events = load_events(session_id, base_dir=base_dir)
+    key = str(path)
     payload = dict(event)
     payload.setdefault("v", 1)
-    payload.setdefault("seq", next_seq(events))
-    payload.setdefault("id", f"ev-{uuid.uuid4().hex[:12]}")
-    payload.setdefault("ts", _utc_now())
-    line = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
-    with path.open("a", encoding="utf-8") as f:
-        f.write(line)
-        f.flush()
+    with _thread_lock_for(path):
+        with path.open("a+b") as f:
+            _lock_file(f)
+            try:
+                if "seq" not in payload:
+                    payload["seq"] = _next_seq_locked(f, key)
+                payload.setdefault("id", f"ev-{uuid.uuid4().hex[:12]}")
+                payload.setdefault("ts", _utc_now())
+                _ensure_line_boundary(f)
+                # Текстовый режим с newline=None писал os.linesep — сохраняем формат.
+                line = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + os.linesep
+                f.seek(0, os.SEEK_END)
+                f.write(line.encode("utf-8"))
+                f.flush()
+                st = os.fstat(f.fileno())
+                try:
+                    seq_value = int(payload["seq"])
+                except (TypeError, ValueError):
+                    _SEQ_CACHE.pop(key, None)
+                else:
+                    next_value = seq_value + 1
+                    cached = _SEQ_CACHE.get(key)
+                    if cached is not None and cached[0] == st.st_ino and cached[2] > next_value:
+                        next_value = cached[2]
+                    _SEQ_CACHE[key] = (st.st_ino, st.st_size, next_value)
+            finally:
+                _unlock_file(f)
     return payload
 
 
@@ -243,8 +381,10 @@ def append_context_summary(
 
 def reset_session(session_id: str, *, base_dir: Path | None = None) -> None:
     path = session_path(session_id, base_dir=base_dir)
-    if path.is_file():
-        path.unlink()
+    with _thread_lock_for(path):
+        if path.is_file():
+            path.unlink()
+        _SEQ_CACHE.pop(str(path), None)
 
 
 def new_session_id() -> str:
