@@ -12,6 +12,8 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from mcp.server.mcpserver.exceptions import ToolError
 
 from app.agent import DEFAULT_SYSTEM
@@ -343,6 +345,44 @@ class SummaryTest(LiveJournalTest):
                         "isFlaggedFraud": 0,
                     }
                 ],
+            )
+
+
+@pytest.mark.live(needs="pg")
+class PeriodTotalsRepositoryLiveTest(unittest.TestCase):
+    def test_period_totals_match_old_path_and_daily_sum(self) -> None:
+        from app.repositories.transactions_pg import PostgresTransactionRepository
+
+        repository = PostgresTransactionRepository()
+        totals = repository.period_totals(*PERIOD)
+        self.assertEqual([item["type"] for item in totals], list(TYPES))
+
+        # Прежний путь: search_transactions + summarize_transactions.
+        old_path = summarize_rows(PERIOD[0], PERIOD[1], repository.search_rows(*PERIOD))
+        self.assertEqual(old_path["status"], "ok")
+        self.assertEqual(totals, old_path["report"]["by_type"])
+
+        # Прямая сверка с БД: сумма трёх однодневных сводок равна сводке за период.
+        daily = [
+            repository.period_totals(day, day)
+            for day in ("2026-05-27", "2026-05-28", "2026-05-29")
+        ]
+        for index, item in enumerate(totals):
+            self.assertEqual(
+                item["count"],
+                sum(day[index]["count"] for day in daily),
+            )
+            self.assertEqual(
+                item["isFraud"],
+                sum(day[index]["isFraud"] for day in daily),
+            )
+            self.assertEqual(
+                item["isFlaggedFraud"],
+                sum(day[index]["isFlaggedFraud"] for day in daily),
+            )
+            self.assertEqual(
+                Decimal(item["amount"]),
+                sum((Decimal(day[index]["amount"]) for day in daily), Decimal("0")),
             )
 
 
