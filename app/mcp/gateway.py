@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 
 from app.mcp.errors import error_envelope
@@ -51,7 +52,11 @@ async def execute_named_tool(
     """
     binding = bindings.get(name)
     if binding is not None and binding.kind == "local":
-        return execute_tool(binding.raw_name, arguments)
+        result = execute_tool(binding.raw_name, arguments)
+        # День 21: search_documents — async-обработчик (asyncio.to_thread).
+        if inspect.isawaitable(result):
+            result = await result
+        return result
     if binding is not None:
         server_id = binding.server_id
         if not _hub_available(hub, server_id):

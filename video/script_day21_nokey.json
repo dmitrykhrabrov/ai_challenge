@@ -1,0 +1,39 @@
+{
+  "title": "День 21 — поиск без ключа OpenAI (запись 2)",
+  "base_url": "http://127.0.0.1:8000",
+  "session_id": "day21-demo-b",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "voice": "ru-RU-SvetlanaNeural",
+  "voice_rate": "-5%",
+  "browser_channel": "msedge",
+  "checklist": [
+    "S-nokey: реплика в новом чате, ответ про недоступность поиска без цитат"
+  ],
+  "notes": "Запись 2 по «Порядку съёмки» scenarios.md, кадры 5–6: S-nokey. Отдельный запуск uvicorn с переопределённой переменной процесса OPENAI_API_KEY=' ' (пробел; config делает strip и получает пустую строку), dotenv существующую переменную не перетирает. Ключ не печатается.",
+  "steps": [
+    {
+      "id": "s21_chat_nokey",
+      "action": "new_chat",
+      "hold_s": 2,
+      "narration": "Запись вторая. Сервер запущен заново, ключ OpenAI пустой. Новый чат."
+    },
+    {
+      "id": "s21_chat_nokey_anketa",
+      "action": "fill_anketa",
+      "skip": true,
+      "hold_s": 2,
+      "narration": "Анкету пропускаем."
+    },
+    {
+      "id": "s21_nokey",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Тот же вопрос про Lane, но эмбеддинг запроса недоступен. Ожидается не «не найдено», а честная ошибка поиска.",
+      "narration_after": "Один вызов поиска: ok false, ошибка embedding unavailable, результатов ноль. Ответ говорит, что поиск выполнить не удалось, причина — не задан OPENAI API KEY; ссылку на source, section и chunk id дать не может, потому что результатов нет. Цитат и фактов из памяти нет. Сервер после запроса жив.",
+      "text": "Найди в корпусе, как устроен Lane в BPMN-модели Flowable. Дай ссылку на источник."
+    }
+  ]
+}

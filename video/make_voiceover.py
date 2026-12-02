@@ -20,11 +20,13 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+from time import monotonic
 
 from ffmpeg_util import find_ffmpeg
 
@@ -36,7 +38,11 @@ TTS_MIN_BYTES = 2000
 TTS_RETRY_ATTEMPTS = int(os.getenv("TTS_RETRY_ATTEMPTS", "8"))
 TTS_RETRY_BASE_S = float(os.getenv("TTS_RETRY_PAUSE_S", "15"))
 TTS_RETRY_MAX_S = 120.0
-TTS_EDGE_TIMEOUT_S = float(os.getenv("TTS_EDGE_TIMEOUT_S", "30"))
+# Длинная реплика (572 символа) у edge синтезируется 60–70 с: 30 с мало.
+TTS_EDGE_TIMEOUT_S = float(os.getenv("TTS_EDGE_TIMEOUT_S", "120"))
+# Смешанный ru/en текст edge иногда не отдаёт вовсе: после падения режем на части.
+TTS_EDGE_SPLIT_MIN_CHARS = 400
+TTS_EDGE_PART_CHARS = 240
 
 
 def _probe_duration(ffmpeg: str, path: Path) -> float:
@@ -121,6 +127,98 @@ async def _synth_edge(text: str, voice: str, rate: str, out_mp3: Path) -> None:
     await asyncio.wait_for(communicate.save(str(out_mp3)), timeout=TTS_EDGE_TIMEOUT_S)
 
 
+def _split_for_tts(text: str, limit: int = TTS_EDGE_PART_CHARS) -> list[str]:
+    """Резать текст на части ~limit символов по границам предложений."""
+    pieces = re.split(r"(?<=[.!?…])\s+", text)
+    parts: list[str] = []
+    current = ""
+    for piece in pieces:
+        piece = " ".join(piece.split())
+        if not piece:
+            continue
+        if len(piece) > limit:
+            # Предложение длиннее лимита: делим по словам.
+            for word in piece.split():
+                if current and len(current) + 1 + len(word) > limit:
+                    parts.append(current)
+                    current = word
+                else:
+                    current = f"{current} {word}".strip()
+            continue
+        if current and len(current) + 1 + len(piece) > limit:
+            parts.append(current)
+            current = piece
+        else:
+            current = f"{current} {piece}".strip()
+    if current:
+        parts.append(current)
+    return parts
+
+
+def _concat_mp3(parts: list[Path], out_mp3: Path, ffmpeg: str) -> None:
+    list_file = out_mp3.with_name(out_mp3.name + ".concat.txt")
+    try:
+        lines = [f"file '{part.as_posix().replace(chr(39), '')}'" for part in parts]
+        list_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        subprocess.run(
+            [
+                ffmpeg,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(list_file),
+                "-c:a",
+                "libmp3lame",
+                "-q:a",
+                "4",
+                str(out_mp3),
+            ],
+            check=True,
+            capture_output=True,
+        )
+    finally:
+        list_file.unlink(missing_ok=True)
+
+
+def _synth_edge_segment(
+    text: str,
+    voice: str,
+    rate: str,
+    out_mp3: Path,
+    ffmpeg: str,
+) -> str:
+    """edge целиком; если длинный текст не дался — по частям и склейка.
+
+    Возвращает «whole» или «split:N» для лога. Кеш-ключ считается по полному
+    тексту до вызова, поэтому повторная сборка части не пересинтезирует.
+    """
+    try:
+        asyncio.run(_synth_edge(text, voice, rate, out_mp3))
+        return "whole"
+    except Exception as exc:  # noqa: BLE001
+        if len(text) <= TTS_EDGE_SPLIT_MIN_CHARS:
+            raise
+        parts = _split_for_tts(text)
+        if len(parts) <= 1:
+            raise
+        print(
+            f"  tts[edge] {out_mp3.name}: {type(exc).__name__} на {len(text)} символах, "
+            f"режу на {len(parts)} частей",
+            flush=True,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            files: list[Path] = []
+            for number, part in enumerate(parts, start=1):
+                piece = Path(tmp) / f"part{number:02d}.mp3"
+                asyncio.run(_synth_edge(part, voice, rate, piece))
+                files.append(piece)
+            _concat_mp3(files, out_mp3, ffmpeg)
+        return f"split:{len(parts)}"
+
+
 def _tts_key(text: str, voice: str, rate: str) -> str:
     """Хеш того, что делает mp3 другим: текст, голос, темп."""
     return hashlib.sha1(f"{voice}|{rate}|{text}".encode("utf-8")).hexdigest()
@@ -186,26 +284,35 @@ def synth(
     else:
         raise SystemExit(f"unknown engine: {engine}")
 
+    started = monotonic()
     for eng in engines:
         try:
             if eng == "edge":
                 saved = False
                 last_exc: Exception | None = None
-                for attempt in range(TTS_RETRY_ATTEMPTS):
+                for attempt in range(1, TTS_RETRY_ATTEMPTS + 1):
+                    attempt_started = monotonic()
                     try:
-                        asyncio.run(_synth_edge(text, voice, rate, out_mp3))
+                        _synth_edge_segment(text, voice, rate, out_mp3, ffmpeg)
                         saved = True
                         break
                     except Exception as exc:  # noqa: BLE001
                         last_exc = exc
                         _forget(out_mp3)
-                        if attempt < TTS_RETRY_ATTEMPTS - 1:
-                            pause = _retry_pause(attempt)
-                            print(
-                                f"  tts[edge]: {out_mp3.name} failed "
-                                f"({type(exc).__name__}), pause {pause:.0f}s",
-                                flush=True,
-                            )
+                        pause = (
+                            _retry_pause(attempt - 1)
+                            if attempt < TTS_RETRY_ATTEMPTS
+                            else 0.0
+                        )
+                        print(
+                            f"  tts[edge] {out_mp3.name}: try {attempt}/"
+                            f"{TTS_RETRY_ATTEMPTS}, chars={len(text)}, "
+                            f"{monotonic() - attempt_started:.1f}s, "
+                            f"error={type(exc).__name__}"
+                            + (f", pause {pause:.0f}s" if pause else ""),
+                            flush=True,
+                        )
+                        if pause:
                             time.sleep(pause)
                 if not saved and last_exc is not None:
                     raise last_exc
@@ -213,13 +320,22 @@ def synth(
                 _synth_windows(text, out_mp3, ffmpeg)
             if out_mp3.is_file() and out_mp3.stat().st_size >= TTS_MIN_BYTES:
                 _remember(out_mp3, key)
-                print(f"  tts[{eng}]: {out_mp3.name}", flush=True)
+                print(
+                    f"  tts[ok]: {out_mp3.name} "
+                    f"({out_mp3.stat().st_size} B, {eng}, {monotonic() - started:.1f}s)",
+                    flush=True,
+                )
                 return
             errors.append(f"{eng}: empty file")
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{eng}: {exc}")
             _forget(out_mp3)
 
+    print(
+        f"  tts[fail]: {out_mp3.name}, chars={len(text)}, "
+        f"{monotonic() - started:.1f}s",
+        flush=True,
+    )
     raise SystemExit("TTS failed:\n  - " + "\n  - ".join(errors))
 
 

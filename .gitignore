@@ -63,6 +63,10 @@ data/books/
 # День 18: база планировщика, логи прогона и контроллер тестировщика
 data/day18/
 
+# День 21: скачанный корпус Flowable 8 и локальный индекс
+data/flowable8/
+data/day21/
+
 
 # pytest tmp (TEMP указывает внутрь workspace)
 pytest-of-*/

@@ -30,7 +30,7 @@ from app.tools import HANDLERS, TOOL_SCHEMAS
 
 pytestmark = pytest.mark.unit
 
-SYSTEM_HASH = "147aa72e5e1366ef2360b3b7e96443b255aba5082c9a88e2f584a89cf58c622e"
+SYSTEM_HASH = "106d7b07ab8cefe2963e7c4f36f45147242039b78c9ed339979875d82472409b"
 USAGE = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
 
 
@@ -93,7 +93,7 @@ def _events(calls: list[tuple[str, dict[str, Any]]]) -> list[str]:
 
 class PromptCharacterizationTest(unittest.TestCase):
     def test_default_system_text_is_frozen(self) -> None:
-        self.assertEqual(len(DEFAULT_SYSTEM), 1949)
+        self.assertEqual(len(DEFAULT_SYSTEM), 2788)
         self.assertEqual(
             hashlib.sha256(DEFAULT_SYSTEM.encode("utf-8")).hexdigest(),
             SYSTEM_HASH,
@@ -113,6 +113,47 @@ class PromptCharacterizationTest(unittest.TestCase):
         self.assertEqual(result.cost_total, {})
         self.assertIsNone(result.session_id)
         self.assertEqual(result.context, {})
+
+
+class AgentPromptTest(unittest.TestCase):
+    """День 21: промпт и реестр знают про поиск по индексу документов."""
+
+    def test_search_contract_in_system_prompt(self) -> None:
+        for token in (
+            "search_documents",
+            "chunk_id",
+            "section",
+            "embedding_unavailable",
+            "в корпусе не найдено",
+        ):
+            self.assertIn(token, DEFAULT_SYSTEM)
+        self.assertIn("include_full_text=true", DEFAULT_SYSTEM)
+        self.assertIn("не по превью", DEFAULT_SYSTEM)
+
+    def test_day21_source_citation_rules(self) -> None:
+        """fix-1: цитаты только из results последнего поиска и лимит вызовов."""
+        self.assertIn("results последнего поиска", DEFAULT_SYSTEM)
+        self.assertIn("chunk_id подписывай ровно его section", DEFAULT_SYSTEM)
+        self.assertIn("не называй файлы и разделы вне results", DEFAULT_SYSTEM)
+        self.assertIn("read_local_text", DEFAULT_SYSTEM)
+        self.assertIn("summary.md", DEFAULT_SYSTEM)
+        self.assertIn("manifest.json", DEFAULT_SYSTEM)
+        self.assertIn("не больше двух раз на вопрос", DEFAULT_SYSTEM)
+        self.assertIn("третий и дальнейшие запрещены", DEFAULT_SYSTEM)
+        self.assertIn("в найденных чанках этого нет", DEFAULT_SYSTEM)
+        self.assertIn("При ok: false", DEFAULT_SYSTEM)
+        self.assertNotIn("Process.java", DEFAULT_SYSTEM)
+
+    def test_search_documents_registered(self) -> None:
+        names = [schema["function"]["name"] for schema in TOOL_SCHEMAS]
+        self.assertIn("search_documents", names)
+        self.assertIn("search_documents", HANDLERS)
+        schema = next(
+            item for item in TOOL_SCHEMAS if item["function"]["name"] == "search_documents"
+        )
+        parameters = schema["function"]["parameters"]
+        self.assertEqual(set(parameters["properties"]), {"query", "k", "strategy"})
+        self.assertEqual(parameters["required"], ["query"])
 
 
 class MessageAssemblyCharacterizationTest(unittest.IsolatedAsyncioTestCase):

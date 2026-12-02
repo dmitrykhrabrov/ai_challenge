@@ -274,3 +274,30 @@ def yandex_caldav_use_proxy() -> bool:
 
 def bitrix24_webhook_url() -> str:
     return os.getenv("BITRIX24_WEBHOOK_URL", "").strip().rstrip("/")
+
+
+# День 21 — локальный индекс Flowable 8: OpenAI-эмбеддинги и поиск.
+OPENAI_API_KEY_ENV = "OPENAI_API_KEY"
+OPENAI_API_KEY = os.getenv(OPENAI_API_KEY_ENV, "").strip()
+OPENAI_EMBEDDING_MODEL = (
+    os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small").strip()
+    or "text-embedding-3-small"
+)
+OPENAI_EMBEDDING_DIM = int(os.getenv("OPENAI_EMBEDDING_DIM", "1536"))
+OPENAI_EMBEDDING_URL = os.getenv(
+    "OPENAI_EMBEDDING_URL", "https://api.openai.com/v1/embeddings"
+).strip()
+OPENAI_EMBEDDING_BATCH = int(os.getenv("OPENAI_EMBEDDING_BATCH", "64"))
+EMBEDDING_TIMEOUT_S = float(os.getenv("EMBEDDING_TIMEOUT_S", "10"))
+
+DAY21_CORPUS_DIR = DATA_DIR / "flowable8"
+DAY21_INDEX_DIR = DATA_DIR / "day21"
+DAY21_QDRANT_DIR = DAY21_INDEX_DIR / "qdrant"
+DAY21_INDEXES_DIR = DAY21_INDEX_DIR / "indexes"
+DAY21_SEARCH_THRESHOLD = float(os.getenv("DAY21_SEARCH_THRESHOLD", "0.30"))
+DAY21_SEARCH_TIMEOUT_S = float(os.getenv("DAY21_SEARCH_TIMEOUT_S", "10"))
+
+
+def openai_api_key() -> str:
+    """Ключ OpenAI читается при вызове: пустой — embedding_unavailable."""
+    return _env_text(OPENAI_API_KEY_ENV)

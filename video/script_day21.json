@@ -1,0 +1,61 @@
+{
+  "title": "День 21 — индекс документов Flowable 8: поиск и сравнение нарезок (запись 1)",
+  "base_url": "http://127.0.0.1:8000",
+  "session_id": "day21-demo-a",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "voice": "ru-RU-SvetlanaNeural",
+  "voice_rate": "-5%",
+  "browser_channel": "msedge",
+  "checklist": [
+    "S-search: реплика в новом чате, поиск по корпусу, ответ с source/section/chunk_id",
+    "S-compare: реплика в новом чате, полное чтение summary.md и manifest.json, три стратегии и числа"
+  ],
+  "notes": "Запись 1 по «Порядку съёмки» scenarios.md, кадры 1–4: S-search и S-compare, только браузер. Эмбеддинги идут через прокси из .env, поэтому uvicorn запущен с обычным окружением и ключом. Запись 2 — video/script_day21_nokey.json на отдельном запуске uvicorn с пустым OPENAI_API_KEY: кадры 5–6, S-nokey.",
+  "steps": [
+    {
+      "id": "s21_chat_search",
+      "action": "new_chat",
+      "hold_s": 2,
+      "narration": "Запись первая. Индекс документов Flowable 8 собран: три стратегии нарезки, три коллекции в Qdrant, порог ноль тридцать. Новый чат."
+    },
+    {
+      "id": "s21_chat_search_anketa",
+      "action": "fill_anketa",
+      "skip": true,
+      "hold_s": 2,
+      "narration": "Анкету пропускаем."
+    },
+    {
+      "id": "s21_search",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Вопрос про Lane в BPMN-модели Flowable: какие поля и как связан с процессом вдобавок ссылка на источник. Ответ должен опираться только на найденные чанки.",
+      "narration_after": "Два поисковых вызова с разными аргументами. Первый вернул только документацию, второй с k десять и стратегией fixed нашёл Lane.java. В ответе source — Lane.java, section — package imports и Lane getName, три chunk_id, и у каждого подпись своей секции. Поля перечислены: name, parentProcess, flowReferences; связь с процессом через parentProcess и getParentProcess. Файлов вне результатов в ответе нет.",
+      "text": "Найди в корпусе, как устроен Lane в BPMN-модели Flowable: какие поля у него есть и как он связан с процессом. Дай ссылку на источник."
+    },
+    {
+      "id": "s21_chat_compare",
+      "action": "new_chat",
+      "hold_s": 2,
+      "narration": "Новый чат. Второй вопрос — сравнение нарезок по сохранённым файлам."
+    },
+    {
+      "id": "s21_chat_compare_anketa",
+      "action": "fill_anketa",
+      "skip": true,
+      "hold_s": 2,
+      "narration": "Анкету пропускаем."
+    },
+    {
+      "id": "s21_compare",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Полное чтение summary.md и manifest.json, не по превью. Нужны число чанков и разрывов по каждой стратегии и сохранённые версии индекса.",
+      "narration_after": "Два полных чтения: summary.md пятьсот семьдесят шесть символов, manifest.json двенадцать тысяч четыреста шесть символов. В ответе три стратегии и числа. Fixed — сто двадцать семь чанков, разрывы семьдесят три, восемнадцать, ноль, пять. Structural — двести двадцать три чанка, разрывы двадцать девять, один, ноль, ноль. Ast java — сто шестьдесят три чанка, разрывов нет. Названы коллекции day21 fixed, structural и ast, файлы indexes, общий corpus hash, корпус тридцать два файла и семьдесят пять тысяч девятьсот пятьдесят девять символов, порог ноль тридцать и калибровка.",
+      "text": "Прочитай data/day21/summary.md и data/day21/manifest.json целиком, не по превью. Покажи сравнение нарезок: число чанков и разрывов по каждой стратегии и какие версии индекса сохранены."
+    }
+  ]
+}
