@@ -67,6 +67,10 @@ data/day18/
 data/flowable8/
 data/day21/
 
+# День 22: журналы прогонов и routed-индекс по doc_type
+data/day22/
+data/day22-routing/
+
 
 # pytest tmp (TEMP указывает внутрь workspace)
 pytest-of-*/
