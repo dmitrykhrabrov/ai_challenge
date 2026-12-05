@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Agent — RAG day 22</title>
+  <style>
+    :root {
+      --bg: #f4f4f1;
+      --fg: #1a1a1a;
+      --muted: #6b6b6b;
+      --border: #c8c8c4;
+      --panel: #ebebe6;
+      --you: #1d4ed8;
+      --you-bg: #eef4ff;
+      --ai: #15803d;
+      --ai-bg: #eefaf1;
+      --err: #b91c1c;
+      --err-bg: #fef2f2;
+      --input-bg: #fff;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%;
+      background: var(--bg); color: var(--fg);
+      font: 13px/1.45 ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+    .page {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 0;
+      min-height: 100vh;
+    }
+    .main {
+      display: flex; flex-direction: column;
+      min-width: 0; padding: 14px 16px;
+    }
+    h1 { font-size: 15px; margin: 0 0 8px; }
+    .modes {
+      display: flex; gap: 0; margin: 0 0 10px;
+      border: 1px solid var(--border); width: fit-content; background: #fff;
+    }
+    .modes label {
+      padding: 6px 12px; cursor: pointer; user-select: none;
+      border-right: 1px solid var(--border);
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .modes label:last-child { border-right: 0; }
+    .modes input { margin: 0; }
+    .modes input:checked + span { font-weight: 700; color: var(--ai); }
+    #log { flex: 1; overflow: auto; }
+    .block {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      margin: 0 0 10px;
+      background: #fff;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .block.ai { border-color: var(--ai); background: var(--ai-bg); }
+    .block.you { border-color: var(--you); background: var(--you-bg); }
+    .block.err { border-color: var(--err); background: var(--err-bg); color: #7f1d1d; }
+    .label { font-weight: 700; margin-bottom: 6px; }
+    .block.ai .label { color: var(--ai); }
+    .status-line { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+    .answer-body { margin-top: 4px; }
+    .composer {
+      display: flex; gap: 8px; padding: 10px 12px;
+      border-top: 1px solid var(--border); background: var(--panel);
+      height: 120px; min-height: 72px;
+    }
+    #prompt {
+      flex: 1; height: 100%; resize: none;
+      background: var(--input-bg); color: var(--fg);
+      border: 1px solid var(--border); padding: 8px; font: inherit;
+    }
+    button {
+      background: #fff; color: var(--fg);
+      border: 1px solid var(--border); padding: 6px 10px;
+      font: inherit; cursor: pointer;
+    }
+    button:hover { border-color: #888; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .side { padding: 14px; background: var(--panel); border-left: 1px solid var(--border); }
+    .panel {
+      border: 1px solid var(--border); background: #fff;
+      padding: 8px 10px; margin-bottom: 12px;
+    }
+    .panel h2 { margin: 0 0 8px; font-size: 13px; }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 2px 0; }
+    .row .k { color: var(--muted); }
+    .row .v { text-align: right; }
+    .hint { color: var(--muted); font-size: 11px; margin-top: 8px; }
+    #decision { font-weight: 700; }
+    .source {
+      border-bottom: 1px dashed var(--border);
+      padding: 5px 0; word-break: break-word;
+    }
+    .source:last-child { border-bottom: 0; }
+    .source .src-head { font-weight: 700; }
+    .source .src-meta { color: var(--muted); font-size: 11px; }
+    #sources .empty { color: var(--muted); }
+    @media (max-width: 720px) {
+      .page { grid-template-columns: 1fr; }
+      .side { border-left: 0; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <section class="main">
+      <h1>RAG: вопрос по базе Flowable 8</h1>
+      <div class="modes" role="group" aria-label="Режим ответа">
+        <label><input id="modeRag" type="radio" name="mode" value="rag" checked /><span>с RAG</span></label>
+        <label><input id="modeNoRag" type="radio" name="mode" value="no_rag" /><span>без RAG</span></label>
+      </div>
+      <div id="log">
+        <div class="block ai">
+          <div class="label">AI</div>
+          <div class="status-line">—</div>
+          <div class="answer-body"></div>
+        </div>
+      </div>
+      <div class="composer">
+        <textarea id="prompt" placeholder="Вопрос по базе… (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+        <button id="send" type="button">Send</button>
+      </div>
+    </section>
+    <aside class="side">
+      <div class="panel">
+        <h2>Decision</h2>
+        <div class="row"><span class="k">decision</span><span class="v" id="decision">—</span></div>
+        <div class="row"><span class="k">error_kind</span><span class="v" id="errorKind">—</span></div>
+        <div class="row"><span class="k">retrieval</span><span class="v" id="retrievalState">—</span></div>
+        <div class="row"><span class="k">top1</span><span class="v" id="top1">—</span></div>
+        <div class="row"><span class="k">top2</span><span class="v" id="top2">—</span></div>
+        <div class="row"><span class="k">margin</span><span class="v" id="margin">—</span></div>
+        <div class="row"><span class="k">citations</span><span class="v" id="citationsValid">—</span></div>
+        <div class="hint">Поиск: structural, k=5, порог из манифеста. Без RAG поиск не выполняется.</div>
+      </div>
+      <div class="panel">
+        <h2>Источники</h2>
+        <div id="sources"><div class="empty">пока нет</div></div>
+      </div>
+      <div class="panel">
+        <h2>Request stats</h2>
+        <div id="reqStats">—</div>
+      </div>
+    </aside>
+  </div>
+  <script>
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send");
+    const modeRag = document.getElementById("modeRag");
+    const modeNoRag = document.getElementById("modeNoRag");
+    const statusEl = document.querySelector(".block.ai .status-line");
+    const answerEl = document.querySelector(".block.ai .answer-body");
+    const decisionEl = document.getElementById("decision");
+    const errorKindEl = document.getElementById("errorKind");
+    const retrievalStateEl = document.getElementById("retrievalState");
+    const top1El = document.getElementById("top1");
+    const top2El = document.getElementById("top2");
+    const marginEl = document.getElementById("margin");
+    const citationsEl = document.getElementById("citationsValid");
+    const sourcesEl = document.getElementById("sources");
+    const reqStatsEl = document.getElementById("reqStats");
+
+    function currentMode() {
+      return modeNoRag && modeNoRag.checked ? "no_rag" : "rag";
+    }
+    function fmt(value) {
+      return value === null || value === undefined ? "—" : String(value);
+    }
+    function setDecision(decision, retrieval, citationsValid) {
+      decisionEl.textContent = decision || "—";
+      errorKindEl.textContent = fmt(retrieval && retrieval.error_kind);
+      retrievalStateEl.textContent = fmt(retrieval && retrieval.state);
+      top1El.textContent = fmt(retrieval && retrieval.top1);
+      top2El.textContent = fmt(retrieval && retrieval.top2);
+      marginEl.textContent = fmt(retrieval && retrieval.margin);
+      citationsEl.textContent = citationsValid ? "valid" : "no";
+    }
+    function renderSources(sources) {
+      sourcesEl.innerHTML = "";
+      if (!sources || !sources.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "источников нет";
+        sourcesEl.appendChild(empty);
+        return;
+      }
+      for (const item of sources) {
+        const box = document.createElement("div");
+        box.className = "source";
+        const head = document.createElement("div");
+        head.className = "src-head";
+        head.textContent = "[" + item.n + "] " + (item.source || "");
+        const meta = document.createElement("div");
+        meta.className = "src-meta";
+        meta.textContent = "section: " + fmt(item.section) + " · chunk_id: " + fmt(item.chunk_id) + " · score: " + fmt(item.score);
+        box.appendChild(head);
+        box.appendChild(meta);
+        sourcesEl.appendChild(box);
+      }
+    }
+    async function ask() {
+      const prompt = (promptEl.value || "").trim();
+      if (!prompt) return;
+      sendBtn.disabled = true;
+      statusEl.textContent = "waiting";
+      reqStatsEl.textContent = "waiting";
+      answerEl.textContent = "";
+      setDecision("—", null, false);
+      renderSources([]);
+      const started = performance.now();
+      try {
+        const response = await fetch("/rag/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: prompt, mode: currentMode() }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        }
+        answerEl.textContent = data.answer || "";
+        setDecision(data.decision, data.retrieval, data.citations_valid);
+        renderSources(data.sources || []);
+        const took = Math.round(performance.now() - started);
+        statusEl.textContent = "done · " + took + " ms · " + (data.mode || "");
+        reqStatsEl.textContent = "final · " + took + " ms · model: " + fmt(data.model);
+      } catch (err) {
+        const text = String((err && err.message) || err);
+        statusEl.textContent = "error: " + text;
+        reqStatsEl.textContent = "error: " + text;
+        setDecision("error", null, false);
+        answerEl.textContent = "";
+        renderSources([]);
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+    sendBtn.addEventListener("click", ask);
+    promptEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        ask();
+      }
+    });
+    if (modeRag) modeRag.addEventListener("change", () => setDecision("—", null, false));
+    if (modeNoRag) modeNoRag.addEventListener("change", () => setDecision("—", null, false));
+  </script>
+</body>
+</html>

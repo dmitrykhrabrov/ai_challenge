@@ -70,7 +70,6 @@ ROUTE_TABLE = {
     ("GET", "/api/profiles/{profile_id}"),
     ("POST", "/api/profiles"),
     ("GET", "/api/session/{session_id}/profile"),
-    ("POST", "/api/session/{session_id}/anketa"),
     ("POST", "/api/session/{session_id}/profile"),
     ("POST", "/api/session/new"),
     ("GET", "/api/room"),
@@ -82,6 +81,8 @@ ROUTE_TABLE = {
     ("POST", "/agent"),
     ("POST", "/agent/text"),
     ("POST", "/agent/stream"),
+    ("POST", "/rag/ask"),
+    ("GET", "/rag"),
 }
 
 AGENT_RESPONSE_KEYS = {
@@ -298,6 +299,39 @@ def test_unknown_path(client: TestClient) -> None:
     assert response.status_code == 404
 
 
+# --- день 22: RAG ---------------------------------------------------------
+
+
+def test_rag_page_hooks(client: TestClient) -> None:
+    response = client.get("/rag")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    text = response.text
+    for marker in (
+        'id="prompt"',
+        'id="send"',
+        'id="modeRag"',
+        'id="modeNoRag"',
+        'id="decision"',
+        'id="sources"',
+        'id="reqStats"',
+        "status-line",
+    ):
+        assert marker in text
+
+
+def test_rag_ask_validation(client: TestClient) -> None:
+    assert client.post("/rag/ask", json={"prompt": "x", "mode": "bad"}).status_code == 422
+    assert client.post("/rag/ask", json={"mode": "rag"}).status_code == 422
+    assert client.post("/rag/ask", json={"prompt": "", "mode": "rag"}).status_code == 422
+
+
+def test_session_anketa_removed(client: TestClient) -> None:
+    session_id = client.post("/api/session/new").json()["session_id"]
+    response = client.post(f"/api/session/{session_id}/anketa", json={"skip": True})
+    assert response.status_code == 404
+
+
 # --- служебные ------------------------------------------------------------
 
 
@@ -466,23 +500,6 @@ def test_session_profile_bind_and_unbind(client: TestClient) -> None:
     assert unbound.status_code == 200
     assert unbound.json()["ok"] is True
     assert client.get(f"/api/session/{session_id}/profile").json()["profile_id"] == ""
-
-
-def test_session_anketa_skip(client: TestClient) -> None:
-    session_id = client.post("/api/session/new").json()["session_id"]
-    response = client.post(f"/api/session/{session_id}/anketa", json={"skip": True})
-    assert response.status_code == 200
-    body = response.json()
-    assert body["ok"] is True
-    assert body["profile_id"].startswith("dialog-")
-    assert {"style", "format", "tone", "preview"} <= set(body)
-
-
-def test_session_anketa_requires_values(client: TestClient) -> None:
-    session_id = client.post("/api/session/new").json()["session_id"]
-    response = client.post(f"/api/session/{session_id}/anketa", json={})
-    assert response.status_code == 400
-    assert response.json() == {"detail": "нужны стиль, формат и тон"}
 
 
 # --- память и комната -----------------------------------------------------

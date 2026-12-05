@@ -2,7 +2,8 @@
 
 Имена и поля — прежний контракт ``app/main.py``: ``ChatRequest``,
 ``ChatResponse``, ``AgentRequest``, ``AgentResponse``, ``ProfileUpsert``,
-``ProfileBind``, ``AnketaBody``, ``ClearMemoryRequest``.
+``ProfileBind``, ``ClearMemoryRequest``. День 22 добавляет ``RagAskRequest``
+и ``RagAskResponse``.
 """
 
 from __future__ import annotations
@@ -148,11 +149,49 @@ class ProfileBind(BaseModel):
     profile_id: str = ""
 
 
-class AnketaBody(BaseModel):
-    style: str = ""
-    format: str = ""
-    tone: str = ""
-    skip: bool = False
+class RagAskRequest(BaseModel):
+    prompt: str = Field(..., min_length=1, description="Вопрос пользователя")
+    mode: Literal["rag", "no_rag"] = Field(..., description="rag или no_rag")
+
+
+class RagSource(BaseModel):
+    n: int
+    chunk_id: str
+    source: str
+    section: str | None = None
+    score: float
+
+
+class RagRetrievalResult(BaseModel):
+    rank: int
+    chunk_id: str
+    score: float
+    source: str | None = None
+    section: str | None = None
+
+
+class RagRetrieval(BaseModel):
+    state: Literal["found", "empty", "error"]
+    strategy: str
+    k: int
+    threshold: float
+    top1: float | None = None
+    top2: float | None = None
+    margin: float | None = None
+    error_kind: str | None = None
+    results: list[RagRetrievalResult] = Field(default_factory=list)
+
+
+class RagAskResponse(BaseModel):
+    answer: str
+    mode: Literal["rag", "no_rag"]
+    model: str | None = None
+    decision: Literal["answer", "uncertain", "not_found", "unavailable"]
+    sources: list[RagSource] = Field(default_factory=list)
+    retrieval: RagRetrieval | None = None
+    citations_valid: bool
+    usage: dict | None = None
+    latency_ms: int
 
 
 def _to_agent_response(result: AgentResult) -> AgentResponse:

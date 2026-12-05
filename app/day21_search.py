@@ -86,12 +86,13 @@ def _search_sync(
     k: int,
     strategy: str,
     index_dir: Path,
+    threshold: float | None = None,
 ) -> dict[str, Any]:
     if not config.openai_api_key():
         raise EmbeddingUnavailable("OPENAI_API_KEY не задан")
     manifest = _load_manifest(index_dir)
     collection = _collection_name(manifest, strategy)
-    threshold = _threshold(index_dir)
+    cutoff = _threshold(index_dir) if threshold is None else float(threshold)
     try:
         vector = openai_embed_texts([query])[0]
     except EmbeddingUnavailable:
@@ -115,7 +116,7 @@ def _search_sync(
     results: list[dict[str, Any]] = []
     for point in points:
         score = float(getattr(point, "score", 0.0) or 0.0)
-        if score < threshold:
+        if score < cutoff:
             continue
         payload = dict(getattr(point, "payload", None) or {})
         results.append(
@@ -135,7 +136,7 @@ def _search_sync(
         "query": query,
         "strategy": strategy,
         "k": k,
-        "threshold": threshold,
+        "threshold": cutoff,
         "count": len(results),
         "results": results,
     }
@@ -150,14 +151,14 @@ def _error(kind: str, message: str) -> dict[str, Any]:
     }
 
 
-async def search_documents(
+async def _run_search(
     query: str,
-    k: int = 5,
-    strategy: str = DEFAULT_STRATEGY,
     *,
-    index_dir: Path | str | None = None,
+    k: int,
+    strategy: str,
+    threshold: float | None,
+    index_dir: Path | str | None,
 ) -> dict[str, Any]:
-    """Top-k чанков по эмбеддингу запроса. Конверт: ok/results/error_kind."""
     text = (query or "").strip()
     if not text:
         return _error("invalid_query", "пустой запрос")
@@ -183,6 +184,7 @@ async def search_documents(
                 k=count,
                 strategy=normalized,
                 index_dir=target,
+                threshold=threshold,
             ),
             timeout=config.DAY21_SEARCH_TIMEOUT_S,
         )
@@ -194,3 +196,42 @@ async def search_documents(
         return _error("index_unavailable", f"индекс недоступен: {exc}")
     except Exception as exc:  # noqa: BLE001 - конверт вместо 500
         return _error("search_failed", f"поиск не выполнен: {type(exc).__name__}")
+
+
+async def search_documents(
+    query: str,
+    k: int = 5,
+    strategy: str = DEFAULT_STRATEGY,
+    *,
+    index_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Top-k чанков по эмбеддингу запроса. Конверт: ok/results/error_kind."""
+    return await _run_search(
+        query,
+        k=k,
+        strategy=strategy,
+        threshold=None,
+        index_dir=index_dir,
+    )
+
+
+async def search_candidates(
+    query: str,
+    *,
+    k: int = 10,
+    threshold: float = 0.0,
+    strategy: str = DEFAULT_STRATEGY,
+    index_dir: Path | str | None = None,
+) -> dict[str, Any]:
+    """Теневая выдача: тот же код поиска с явными k и порогом.
+
+    Публичный ``search_documents`` её не использует: контракт и поведение
+    инструмента дня 21 остаются прежними.
+    """
+    return await _run_search(
+        query,
+        k=k,
+        strategy=strategy,
+        threshold=threshold,
+        index_dir=index_dir,
+    )

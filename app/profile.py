@@ -743,48 +743,6 @@ def apply_dialog_preferences(
     return consider_profile_turn(session_id, user_text, base_dir=base_dir)
 
 
-def save_anketa(
-    session_id: str,
-    *,
-    style: str = "",
-    format: str = "",
-    tone: str = "",
-    skip: bool = False,
-    base_dir: Path | None = None,
-) -> dict[str, Any]:
-    if skip:
-        style_value, format_value, tone_value = "обычно", "свободно", "нейтрально"
-        title = "По умолчанию"
-    else:
-        style_value = normalize_value("style", style)
-        format_value = normalize_value("format", format)
-        tone_value = normalize_value("tone", tone)
-        if not style_value or not format_value or not tone_value:
-            return {"ok": False, "error": "нужны стиль, формат и тон"}
-        title = "Анкета чата"
-    pid = _dialog_profile_id(session_id)
-    written = write_fresh_profile(
-        {
-            "id": pid,
-            "title": title,
-            "style": style_value,
-            "format": format_value,
-            "tone": tone_value,
-            "constraints": [],
-        },
-        base_dir=base_dir,
-    )
-    if not written.get("ok"):
-        return written
-    bind_profile(session_id, pid, base_dir=base_dir)
-    doc = load_profile(pid, base_dir=base_dir)
-    view = public_profile(doc or {})
-    view["ok"] = True
-    view["profile_id"] = pid
-    view["preview"] = render_profile(doc)
-    return view
-
-
 def latest_user_text(session_id: str) -> str:
     text = ""
     for event in session_store.load_events(session_id):

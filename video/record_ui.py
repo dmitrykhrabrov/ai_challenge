@@ -361,17 +361,15 @@ def _record_into(script_path: Path, run_dir: Path) -> Path:
                 )
                 mark(step, "end")
 
-            elif action == "fill_anketa":
+            elif action == "click":
                 mark(step, "before", before)
-                page.wait_for_selector("#anketa:not([hidden])", timeout=15_000)
-                if not step.get("skip"):
-                    page.select_option("#anketaStyle", str(step.get("style") or "обычно"))
-                    page.select_option("#anketaFormat", str(step.get("format") or "свободно"))
-                    page.select_option("#anketaTone", str(step.get("tone") or "нейтрально"))
-                hold = max(float(step.get("hold_s") or 2), _est_speech_s(before) + 0.4)
+                selector = str(step.get("selector") or "").strip()
+                if not selector:
+                    raise SystemExit("click: не задан selector")
+                page.wait_for_selector(selector, timeout=15_000)
+                page.click(selector)
+                hold = max(float(step.get("hold_s") or 1.5), _est_speech_s(before) + 0.3)
                 time.sleep(hold)
-                page.click("#anketaSkip" if step.get("skip") else "#anketaSave")
-                page.wait_for_selector("#anketa", state="hidden", timeout=15_000)
                 mark(step, "end")
 
             elif action == "set_context":

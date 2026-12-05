@@ -260,36 +260,11 @@
         <div class="row"><span class="k">tail_tokens</span>
           <input id="tailTokens" type="number" min="200" max="20000" value="" placeholder="—" style="width:72px;font:inherit;border:1px solid var(--border);padding:2px 4px" />
         </div>
-        <div id="anketa" hidden style="border:1px solid var(--border);background:#fff;padding:8px;margin:8px 0">
-          <h2 style="margin:0 0 6px">Анкета выдачи</h2>
-          <label class="hint" for="anketaStyle">стиль</label>
-          <select id="anketaStyle" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
-            <option value="кратко">кратко</option>
-            <option value="подробно">подробно</option>
-            <option value="обычно" selected>обычно</option>
-          </select>
-          <label class="hint" for="anketaFormat">формат</label>
-          <select id="anketaFormat" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
-            <option value="с кодом">с кодом</option>
-            <option value="без кода">без кода</option>
-            <option value="свободно" selected>свободно</option>
-          </select>
-          <label class="hint" for="anketaTone">тон</label>
-          <select id="anketaTone" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
-            <option value="формально">формально</option>
-            <option value="неформально">неформально</option>
-            <option value="нейтрально" selected>нейтрально</option>
-          </select>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button id="anketaSave" type="button">Сохранить</button>
-            <button id="anketaSkip" type="button">Пропустить</button>
-          </div>
-        </div>
         <label class="hint" for="profileSelect">профиль</label>
         <select id="profileSelect" style="width:100%;margin:2px 0 6px;font:inherit;background:#fff;border:1px solid var(--border);padding:4px">
           <option value="">без профиля</option>
         </select>
-        <div class="hint">Новый чат без профиля открывает анкету. Пропуск ставит обычный профиль. Если реплика спорит с записанным, код спрашивает: заменить профиль, только этот вопрос или придерживаться профиля.</div>
+        <div class="hint">Если реплика спорит с записанным, код спрашивает: заменить профиль, только этот вопрос или придерживаться профиля.</div>
         <div id="contextStatus" class="hint" style="margin-top:4px">context: —</div>
         <pre id="factsBox" class="hint" style="white-space:pre-wrap;margin:6px 0 0;max-height:180px;overflow:auto"></pre>
         <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
@@ -315,7 +290,6 @@
     const contextModeEl = document.getElementById("contextMode");
     const tapeWindowEl = document.getElementById("tapeWindow");
     const profileSelect = document.getElementById("profileSelect");
-    const anketaEl = document.getElementById("anketa");
     let profileReady = false;
     let historyGen = 0;
     const keepLastEl = document.getElementById("keepLast");
@@ -405,48 +379,10 @@
         }
         profileSelect.value = pid;
         profileReady = true;
-        setAnketaOpen(!pid);
       } catch (err) {
         console.error("loadBoundProfile", err);
         profileReady = true;
-        setAnketaOpen(false);
       }
-    }
-    function setAnketaOpen(open) {
-      if (!anketaEl) return;
-      anketaEl.hidden = !open;
-      promptEl.disabled = open;
-      sendBtn.disabled = open;
-    }
-    async function submitAnketa(skip) {
-      const body = skip
-        ? { skip: true }
-        : {
-            style: document.getElementById("anketaStyle").value,
-            format: document.getElementById("anketaFormat").value,
-            tone: document.getElementById("anketaTone").value,
-          };
-      const r = await fetch("/api/session/" + encodeURIComponent(chatSessionId) + "/anketa", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const data = await r.json();
-      if (!r.ok) {
-        console.error("anketa", data);
-        return;
-      }
-      await loadProfiles();
-      if (data.profile_id && ![...profileSelect.options].some((opt) => opt.value === data.profile_id)) {
-        const opt = document.createElement("option");
-        opt.value = data.profile_id;
-        opt.textContent = data.title || data.profile_id;
-        profileSelect.appendChild(opt);
-      }
-      profileSelect.value = data.profile_id || "";
-      profileReady = true;
-      if (factsBoxEl && data.preview) factsBoxEl.textContent = data.preview;
-      setAnketaOpen(false);
     }
     function paintContextStatus(ctx) {
       if (!contextStatusEl || !ctx) return;
@@ -1256,10 +1192,6 @@
       await refreshSessionList();
       await loadBoundProfile();
     });
-    const anketaSave = document.getElementById("anketaSave");
-    const anketaSkip = document.getElementById("anketaSkip");
-    if (anketaSave) anketaSave.addEventListener("click", () => submitAnketa(false));
-    if (anketaSkip) anketaSkip.addEventListener("click", () => submitAnketa(true));
     if (profileSelect) {
       profileSelect.addEventListener("change", async () => {
         profileReady = true;

@@ -1,4 +1,4 @@
-"""Маршруты профиля: список, просмотр, запись, привязка к чату, анкета."""
+"""Маршруты профиля: список, просмотр, запись, привязка к чату."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 
-from app.api.schemas import AnketaBody, ProfileBind, ProfileUpsert
+from app.api.schemas import ProfileBind, ProfileUpsert
 from app.profile import (
     bind_profile,
     list_profiles,
@@ -14,7 +14,6 @@ from app.profile import (
     profile_for_session,
     public_profile,
     render_profile,
-    save_anketa,
     unbind_profile,
     upsert_profile,
 )
@@ -59,20 +58,6 @@ def api_session_profile(session_id: str) -> dict[str, Any]:
         return {"profile_id": "", "profile": None, "preview": ""}
     view = public_profile(doc)
     return {"profile_id": view["id"], "profile": view, "preview": render_profile(doc)}
-
-
-@router.post("/api/session/{session_id}/anketa")
-def api_session_anketa(session_id: str, body: AnketaBody) -> dict[str, Any]:
-    result = save_anketa(
-        session_id,
-        style=body.style,
-        format=body.format,
-        tone=body.tone,
-        skip=body.skip,
-    )
-    if not result.get("ok"):
-        raise HTTPException(status_code=400, detail=result.get("error") or "анкета не записана")
-    return result
 
 
 @router.post("/api/session/{session_id}/profile")

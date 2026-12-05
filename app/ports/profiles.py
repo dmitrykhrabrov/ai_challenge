@@ -36,16 +36,6 @@ class ProfileRepository(Protocol):
         self, session_id: str, events: list[dict[str, Any]] | None = None
     ) -> dict[str, Any] | None: ...
 
-    def save_anketa(
-        self,
-        session_id: str,
-        *,
-        style: str = "",
-        format: str = "",
-        tone: str = "",
-        skip: bool = False,
-    ) -> dict[str, Any]: ...
-
     def save_profile_from_tool(
         self, field: str, value: str, session_id: str
     ) -> dict[str, Any]: ...

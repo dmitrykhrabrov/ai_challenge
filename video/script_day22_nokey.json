@@ -1,0 +1,31 @@
+{
+  "title": "День 22 — RAG без ключа OpenAI (запись 2)",
+  "base_url": "http://127.0.0.1:8000/rag",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "voice": "ru-RU-SvetlanaNeural",
+  "voice_rate": "-5%",
+  "browser_channel": "msedge",
+  "checklist": [
+    "S-unavailable: вопрос про sequence flow в режиме «с RAG», ответ про недоступность поиска без фактов и цитат"
+  ],
+  "notes": "Запись 2 по «Порядку съёмки» scenarios.md, кадр 6: S-unavailable. Отдельный запуск uvicorn с переопределённой переменной процесса OPENAI_API_KEY=' ' (пробел; config делает strip и получает пустую строку), dotenv существующую переменную не перетирает. Ключ не печатается. После записи переменную убрать и перезапустить сервер.",
+  "steps": [
+    {
+      "id": "s22_intro_nokey",
+      "action": "narrate",
+      "hold_s": 4,
+      "narration": "Запись вторая. Сервер остановлен и запущен заново отдельным процессом: переменная OPENAI API KEY задана пробелом, после strip это пустая строка. Ключ в кадр не попадает."
+    },
+    {
+      "id": "s22_unavailable",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Тот же вопрос про sequence flow, режим «с RAG». Но эмбеддинг запроса недоступен: поиск не может выполниться.",
+      "narration_after": "Decision — unavailable, retrieval в состоянии error, причина — embedding unavailable, в ответе названо: не задан OPENAI API KEY. Источников и цитат нет, фактов из памяти нет. HTTP двести, сервер после запроса жив.",
+      "text": "Что такое sequence flow в BPMN и как он соединяет элементы процесса?"
+    }
+  ]
+}

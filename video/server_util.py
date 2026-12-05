@@ -39,8 +39,20 @@ def parse_host_port(base_url: str) -> tuple[str, int]:
     return host, int(port)
 
 
+def health_url(base_url: str) -> str:
+    """Адрес проверки здоровья строится от origin, а не от пути страницы.
+
+    При ``base_url = http://127.0.0.1:8000/rag`` проверка идёт на
+    ``http://127.0.0.1:8000/health``, а не на ``/rag/health``.
+    """
+    u = urlparse(base_url)
+    host, port = parse_host_port(base_url)
+    scheme = u.scheme or "http"
+    return f"{scheme}://{host}:{port}/health"
+
+
 def wait_health(base_url: str, timeout_s: float = 45.0) -> None:
-    health = base_url.rstrip("/") + "/health"
+    health = health_url(base_url)
     deadline = time.time() + timeout_s
     last_err = ""
     while time.time() < deadline:

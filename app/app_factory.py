@@ -21,6 +21,7 @@ from app.api.routes import chat as chat_routes
 from app.api.routes import memory as memory_routes
 from app.api.routes import meta as meta_routes
 from app.api.routes import profiles as profiles_routes
+from app.api.routes import rag as rag_routes
 from app.api.routes import sessions as sessions_routes
 from app.api.routes.meta import STATIC_DIR
 
@@ -34,6 +35,7 @@ ROUTERS = (
     profiles_routes.router,
     chat_routes.router,
     agent_routes.router,
+    rag_routes.router,
 )
 
 

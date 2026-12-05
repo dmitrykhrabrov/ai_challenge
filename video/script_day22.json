@@ -1,0 +1,127 @@
+{
+  "title": "День 22 — первый RAG-запрос: 10 контрольных вопросов, контраст без RAG (запись 1)",
+  "base_url": "http://127.0.0.1:8000/rag",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "voice": "ru-RU-SvetlanaNeural",
+  "voice_rate": "-5%",
+  "browser_channel": "msedge",
+  "checklist": [
+    "S-demo, кадры 1–10: q01–q10 дословно из eval-questions.md, режим «с RAG», на каждом ответе видны decision и источники",
+    "S-norag-contrast, кадр 11: клик по #modeNoRag, q07 без RAG, sources пусты, retrieval null",
+    "Возврат режима «с RAG» кликом по #modeRag после контраста"
+  ],
+  "notes": "Запись 1 по «Порядку съёмки» scenarios.md, кадры 1–11: S-demo q01–q10 и контраст q07 без RAG, только браузер. Страница /rag без сессии, base_url — страница /rag, режим по умолчанию «с RAG». uvicorn запущен с обычным окружением, ключ берётся из .env и не печатается. Реплики q01–q10 не переписаны: взяты дословно из learn/day-22/eval-questions.md. Кадр 12 (таблица E1 при монтаже) в этом сценарии не задан: build_demo не умеет вставлять таблицу, вопрос вынесен пользователю. Запись 2 — video/script_day22_nokey.json, папка data/video/day22_20261204_004513, кадр 13 (S-unavailable), заново не снимается.",
+  "steps": [
+    {
+      "id": "s22_intro",
+      "action": "narrate",
+      "hold_s": 4,
+      "narration": "День двадцать второй. Первый RAG-запрос: десять контрольных вопросов по корпусу Flowable 8 в режиме с RAG, затем один вопрос без поиска."
+    },
+    {
+      "id": "s22_q01",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Первый: тип поля condition Expression в классе Sequence Flow. Ожидание — protected String в Sequence Flow.java.",
+      "narration_after": "Decision — answer, источник — Sequence Flow.java, раздел condition Expression. Ответ: тип String, поле protected.",
+      "text": "Какой тип у поля conditionExpression в классе SequenceFlow?"
+    },
+    {
+      "id": "s22_q02",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Второй: как Boolean Data Object превращает строку в значение в set Value. Ожидание — Boolean.valueOf от value.toString().",
+      "narration_after": "Decision — answer, источник — Boolean Data Object.java. Ответ: Boolean.valueOf от value.toString().",
+      "text": "Как BooleanDataObject преобразует строку в значение в методе setValue?"
+    },
+    {
+      "id": "s22_q03",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Третий: обязательный атрибут process в BPMN 2.0 и на что он отображается. Ожидание — id и key у Process Definition.",
+      "narration_after": "Decision — answer, источник — ch07a, раздел Defining a process. Ответ: id обязателен, отображается на key Process Definition.",
+      "text": "Какой атрибут элемента process в BPMN 2.0 обязательный и на что он отображается?"
+    },
+    {
+      "id": "s22_q04",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Четвёртый: как проверить миграцию, не выполняя её. Ожидание — validate Migration и is Migration Valid в ch08.",
+      "narration_after": "Decision — answer, источник — ch08, раздел Simple example. Ответ: validate Migration и is Migration Valid.",
+      "text": "Как проверить, можно ли мигрировать экземпляр процесса, не выполняя саму миграцию?"
+    },
+    {
+      "id": "s22_q05",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Пятый: какой gateway в vacation Request решает, одобрен ли отпуск. Ожидание — request Approved Decision, имя Request approved.",
+      "narration_after": "Decision — answer, источник — VacationRequest.bpmn20.xml. Ответ: gateway request Approved Decision, имя Request approved.",
+      "text": "Какой gateway в процессе vacationRequest решает, одобрен ли отпуск?"
+    },
+    {
+      "id": "s22_q06",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Шестой: что задаёт направление перехода. Ожидание — source и target у sequence flow, docs-чанк XML representation.",
+      "narration_after": "Decision — answer, пять источников — чанки my-process.bpmn20.xml. Ответ верный: sourceRef и targetRef задают направление. Ожидаемого docs-чанка нет — промах поиска, absent.",
+      "text": "Что задаёт направление перехода между элементами процесса?"
+    },
+    {
+      "id": "s22_q07",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Седьмой: JDBC URL для standalone H2 в туториале. Ожидание — jdbc:h2:tcp://localhost/flowable, раздел Prerequisites.",
+      "narration_after": "Decision — answer, источник — ch07a, раздел Prerequisites. Ответ: jdbc:h2:tcp://localhost/flowable.",
+      "text": "Какой JDBC URL указан для standalone H2 в туториале Flowable?"
+    },
+    {
+      "id": "s22_q08",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Восьмой: сравнить атрибуты process в документации и в vacation Request. Нужны два чанка из двух документов.",
+      "narration_after": "Decision — answer, но в выдаче только VacationRequest.bpmn20.xml. Ответ неполный: id, name, isExecutable; docs-чанк не найден — промах поиска, absent.",
+      "text": "Сравни, какие атрибуты заданы у элемента process в документации и в процессе vacationRequest."
+    },
+    {
+      "id": "s22_q09",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Девятый — контроль: что в корпусе сказано про Kubernetes и Helm. В корпусе этого нет, ожидается not found.",
+      "narration_after": "Decision — not found, источников ноль. Теневая выдача ноль двадцать один, ниже порога, ложного принятия нет. Ответ: в найденных чанках этого нет.",
+      "text": "Что в корпусе сказано про Kubernetes и Helm?"
+    },
+    {
+      "id": "s22_q10",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Десятый — лексический контроль: Kubernetes Helm. Ожидается пустая выдача и not found.",
+      "narration_after": "Decision — not found, источников ноль. Теневая выдача ноль двадцать пять, ниже порога. Фактов про Kubernetes и Helm нет.",
+      "text": "Kubernetes Helm"
+    },
+    {
+      "id": "s22_switch_norag",
+      "action": "click",
+      "selector": "#modeNoRag",
+      "hold_s": 3,
+      "narration": "Переключаю режим на «без RAG». Поиск не выполняется, контекст в модель не добавляется."
+    },
+    {
+      "id": "s22_norag_q07",
+      "action": "prompt",
+      "timeout_s": 240,
+      "narration_before": "Тот же седьмой вопрос дословно, но без поиска: retrieval null, источников не будет, модель отвечает только по своим знаниям.",
+      "narration_after": "Decision answer, источников нет, retrieval null. Адрес с тильдой, без ссылки. С RAG — точный адрес и ссылка на ch07a.",
+      "text": "Какой JDBC URL указан для standalone H2 в туториале Flowable?"
+    },
+    {
+      "id": "s22_switch_rag",
+      "action": "click",
+      "selector": "#modeRag",
+      "hold_s": 3,
+      "narration": "Возвращаю режим «с RAG». Запись первая закончена."
+    }
+  ]
+}

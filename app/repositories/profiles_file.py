@@ -62,24 +62,6 @@ class FileProfileRepository:
             session_id, events, base_dir=self._base_dir
         )
 
-    def save_anketa(
-        self,
-        session_id: str,
-        *,
-        style: str = "",
-        format: str = "",
-        tone: str = "",
-        skip: bool = False,
-    ) -> dict[str, Any]:
-        return profile.save_anketa(
-            session_id,
-            style=style,
-            format=format,
-            tone=tone,
-            skip=skip,
-            base_dir=self._base_dir,
-        )
-
     def save_profile_from_tool(
         self, field: str, value: str, session_id: str
     ) -> dict[str, Any]:
