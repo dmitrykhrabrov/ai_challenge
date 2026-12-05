@@ -150,6 +150,11 @@
 Передано: запись `data/video/day23_20261206_001214/screen.webm` (291 с), SAPI-озвучка и `final.mp4` (4:43, 1280×720, VP9/AAC); `report.md` обновлён, 12/12.
 Основание: штатный `build_demo` TTS не работает в sandbox (edge NoAudioReceived, Python→PowerShell SAPI не видит голоса); ролик собран прямым PowerShell SAPI + ffmpeg, `video/make_voiceover.py` исправлен (текст UTF-8 файлом, явный голос). Коммит не сделан.
 
+## 2026-12-06 00:30 диспетчер: коммит P1
+Статус: protocol → done
+Передано: commit `75625d5` — P1: `app/day23_*`, API, `app/rag.py`, `app/config.py`, `tests/test_day23_*`, README, `.gitignore`, `video/script_day23.json`, `video/make_voiceover.py`, `learn/day-23/*`. P2 (`app/retrieval/*`, `learn/routing-v2/*`, `tests/test_retrieval.py`, `app/day22_routing_index.py`) не закоммичен.
+Основание: ролик и отчёт готовы, P1 принят; push не выполнялся.
+
 ## 2026-12-05 23:35 продукт → пользователь: запись не удалась
 Статус: protocol → await_user
 Передано: `video/script_day23.json` готов; `report.md` — 12/12, «Ролик: не снят»; `data/video/day23_20261205_233321/record_failure.txt` — Playwright Node driver `WinError 5`, named pipes запрещены DSH sandbox.
