@@ -71,6 +71,17 @@ data/day21/
 data/day22/
 data/day22-routing/
 
+# День 23: FTS5-индекс, журналы прогонов/rewrite и A/B (в git не тащим)
+data/day23/
+
+# День 23: кэш и веса cross-encoder (HuggingFace). Веса скачиваются, не коммитятся.
+.cache/huggingface/
+**/huggingface/
+*.safetensors
+*.bin
+*.pt
+*.onnx
+
 
 # pytest tmp (TEMP указывает внутрь workspace)
 pytest-of-*/

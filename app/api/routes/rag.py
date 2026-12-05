@@ -18,7 +18,7 @@ from app.api.schemas import (
     RagSource,
 )
 from app.api.routes.meta import STATIC_DIR
-from app.rag import ask_rag
+from app.rag import DAY23_VARIANTS, ask_rag
 
 router = APIRouter()
 
@@ -26,8 +26,12 @@ router = APIRouter()
 @router.post("/rag/ask", response_model=RagAskResponse)
 async def rag_ask(body: RagAskRequest) -> RagAskResponse:
     """Вопрос → поиск → контекст → LLM → ответ со ссылками."""
+    variant = (body.retrieval_variant or "").strip().lower() or None
+    if variant is not None and variant not in DAY23_VARIANTS:
+        # Без тихого fallback на structural: неизвестный вариант — ошибка клиента.
+        raise HTTPException(status_code=422, detail="invalid_variant")
     try:
-        result = await ask_rag(body.prompt, body.mode)
+        result = await ask_rag(body.prompt, body.mode, retrieval_variant=variant)
     except Exception as exc:  # noqa: BLE001 - ошибки LLM как у /chat
         raise agent_http_errors(exc) from exc
 
@@ -38,18 +42,27 @@ async def rag_ask(body: RagAskRequest) -> RagAskResponse:
             state=raw_retrieval["state"],
             strategy=raw_retrieval["strategy"],
             k=raw_retrieval["k"],
-            threshold=raw_retrieval["threshold"],
+            threshold=raw_retrieval.get("threshold"),
             top1=raw_retrieval.get("top1"),
             top2=raw_retrieval.get("top2"),
             margin=raw_retrieval.get("margin"),
             error_kind=raw_retrieval.get("error_kind"),
+            variant=raw_retrieval.get("variant"),
+            k_before=raw_retrieval.get("k_before"),
+            k_after=raw_retrieval.get("k_after"),
+            quotas=raw_retrieval.get("quotas"),
+            per_channel=raw_retrieval.get("per_channel"),
+            rerank_gate=raw_retrieval.get("rerank_gate"),
             results=[
                 RagRetrievalResult(
                     rank=item["rank"],
                     chunk_id=item["chunk_id"],
-                    score=item["score"],
+                    score=item.get("score"),
                     source=item.get("source"),
                     section=item.get("section"),
+                    rrf_score=item.get("rrf_score"),
+                    rerank_score=item.get("rerank_score"),
+                    channels=item.get("channels"),
                 )
                 for item in raw_retrieval.get("results") or []
             ],

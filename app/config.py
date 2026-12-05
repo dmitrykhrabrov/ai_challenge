@@ -297,6 +297,62 @@ DAY21_INDEXES_DIR = DAY21_INDEX_DIR / "indexes"
 DAY21_SEARCH_THRESHOLD = float(os.getenv("DAY21_SEARCH_THRESHOLD", "0.30"))
 DAY21_SEARCH_TIMEOUT_S = float(os.getenv("DAY21_SEARCH_TIMEOUT_S", "10"))
 
+# День 22-routing / retrieval v2: флаг стратегии, бюджеты и пороги каналов.
+RAG_RETRIEVAL = (os.getenv("RAG_RETRIEVAL", "structural").strip().lower() or "structural")
+RAG_CANDIDATE_K = int(os.getenv("RAG_CANDIDATE_K", "20"))
+RAG_RRF_K = int(os.getenv("RAG_RRF_K", "60"))
+RAG_TEXT_THRESHOLD = float(os.getenv("RAG_TEXT_THRESHOLD", str(DAY21_SEARCH_THRESHOLD)))
+RAG_CODE_THRESHOLD = float(os.getenv("RAG_CODE_THRESHOLD", str(DAY21_SEARCH_THRESHOLD)))
+RAG_QUERY_ROUTING = (os.getenv("RAG_QUERY_ROUTING", "soft").strip().lower() or "soft")
+
+
+# День 23 — второй этап (cross-encoder + порог), лексика FTS5, rewrite и прогон.
+DAY23_DIR = DATA_DIR / "day23"
+DAY23_LEXICAL_PATH = DAY23_DIR / "lexical.sqlite3"
+DAY23_RUN_DIR = DAY23_DIR / "run"
+DAY23_REWRITE_DIR = DAY23_DIR / "rewrite"
+
+DAY23_VARIANTS = ("vector", "vector_filter", "hybrid", "hybrid_rewrite")
+DAY23_INDEX_VERSIONS = ("fixed", "structural")
+DAY23_DEFAULT_INDEX = os.getenv("DAY23_DEFAULT_INDEX", "structural").strip().lower() or "structural"
+
+DAY23_K_BEFORE = int(os.getenv("DAY23_K_BEFORE", "20"))
+DAY23_K_AFTER = int(os.getenv("DAY23_K_AFTER", "5"))
+DAY23_DENSE_BUDGET = int(os.getenv("DAY23_DENSE_BUDGET", "10"))
+DAY23_LEXICAL_BUDGET = int(os.getenv("DAY23_LEXICAL_BUDGET", "10"))
+DAY23_RRF_K = int(os.getenv("DAY23_RRF_K", "60"))
+DAY23_WEIGHTS = (1.0, 1.0)  # dense, lexical
+# Порог фиксируется до прогона: 0.5 — основная таблица, 0.3/0.7 — sensitivity.
+DAY23_THRESHOLD = float(os.getenv("DAY23_THRESHOLD", "0.5"))
+DAY23_SENSITIVITY_THRESHOLDS = (0.3, 0.5, 0.7)
+
+DAY23_RERANKER_MODEL = (
+    os.getenv("DAY23_RERANKER_MODEL", "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1").strip()
+    or "cross-encoder/mmarco-mMiniLMv2-L12-H384-v1"
+)
+DAY23_RERANKER_MAX_LENGTH = int(os.getenv("DAY23_RERANKER_MAX_LENGTH", "384"))
+DAY23_RERANKER_BATCH = int(os.getenv("DAY23_RERANKER_BATCH", "20"))
+DAY23_RERANKER_THREADS = int(
+    os.getenv("DAY23_RERANKER_THREADS", str(min(8, os.cpu_count() or 1)))
+)
+DAY23_RERANKER_DEVICE = os.getenv("DAY23_RERANKER_DEVICE", "cpu").strip().lower() or "cpu"
+DAY23_RERANKER_LOAD_TIMEOUT_S = float(os.getenv("DAY23_RERANKER_LOAD_TIMEOUT_S", "300"))
+DAY23_RERANKER_TIMEOUT_S = float(os.getenv("DAY23_RERANKER_TIMEOUT_S", "60"))
+DAY23_RERANKER_LOCAL_ONLY = _as_bool(os.getenv("DAY23_RERANKER_LOCAL_ONLY"), default=False)
+# Кэш весов: HF_HOME/TRANSFORMERS_CACHE, иначе проектный data/day23/hf-cache.
+# Проектный путь выбран по умолчанию, чтобы скачивание работало в песочнице
+# (домашний HF-кэш может быть недоступен на запись) и не попадал в git.
+DAY23_RERANKER_CACHE = (
+    os.getenv("HF_HOME")
+    or os.getenv("TRANSFORMERS_CACHE")
+    or str(DAY23_DIR / "hf-cache")
+)
+
+DAY23_REWRITE_MODEL = os.getenv("DAY23_REWRITE_MODEL", DEEPSEEK_MODEL).strip() or DEEPSEEK_MODEL
+DAY23_REWRITE_TEMPERATURE = float(os.getenv("DAY23_REWRITE_TEMPERATURE", "0"))
+DAY23_REWRITE_MAX_TOKENS = int(os.getenv("DAY23_REWRITE_MAX_TOKENS", "300"))
+DAY23_REWRITE_PROMPT_VERSION = os.getenv("DAY23_REWRITE_PROMPT_VERSION", "day23-rewrite/1")
+
 
 def openai_api_key() -> str:
     """Ключ OpenAI читается при вызове: пустой — embedding_unavailable."""

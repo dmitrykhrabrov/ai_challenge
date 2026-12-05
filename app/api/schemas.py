@@ -152,6 +152,13 @@ class ProfileBind(BaseModel):
 class RagAskRequest(BaseModel):
     prompt: str = Field(..., min_length=1, description="Вопрос пользователя")
     mode: Literal["rag", "no_rag"] = Field(..., description="rag или no_rag")
+    retrieval_variant: str | None = Field(
+        default=None,
+        description=(
+            "Вариант дня 23: vector|vector_filter|hybrid|hybrid_rewrite. "
+            "Неизвестный — 422/invalid_variant, без тихого fallback."
+        ),
+    )
 
 
 class RagSource(BaseModel):
@@ -159,27 +166,39 @@ class RagSource(BaseModel):
     chunk_id: str
     source: str
     section: str | None = None
-    score: float
+    # У чисто лексического кандидата дня 23 cosine отсутствует: null, не 0.
+    score: float | None = None
 
 
 class RagRetrievalResult(BaseModel):
     rank: int
     chunk_id: str
-    score: float
+    # У чисто лексического кандидата дня 23 cosine отсутствует: null, не 0.
+    score: float | None = None
     source: str | None = None
     section: str | None = None
+    rrf_score: float | None = None
+    rerank_score: float | None = None
+    channels: list[str] | None = None
 
 
 class RagRetrieval(BaseModel):
     state: Literal["found", "empty", "error"]
     strategy: str
     k: int
-    threshold: float
+    threshold: float | None = None
     top1: float | None = None
     top2: float | None = None
     margin: float | None = None
     error_kind: str | None = None
     results: list[RagRetrievalResult] = Field(default_factory=list)
+    # День 23: аддитивные поля, у дня 22 остаются None.
+    variant: str | None = None
+    k_before: int | None = None
+    k_after: int | None = None
+    quotas: dict[str, int] | None = None
+    per_channel: dict[str, list[dict[str, Any]]] | None = None
+    rerank_gate: dict[str, Any] | None = None
 
 
 class RagAskResponse(BaseModel):

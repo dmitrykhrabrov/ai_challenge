@@ -84,31 +84,63 @@ def _silence_mp3(path: Path, seconds: float, ffmpeg: str) -> None:
 
 
 def _synth_windows(text: str, out_mp3: Path, ffmpeg: str) -> None:
-    """Офлайн TTS через Windows SAPI."""
+    """Офлайн TTS через Windows SAPI.
+
+    Текст передаётся файлом UTF-8, а не строкой в ``-Command``: PowerShell
+    5.1 на русском тексте в командной строке отдаёт пустой wav. Скрипт
+    читает файл через ``[IO.File]::ReadAllText(..., UTF8)``.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "speech.wav"
+        text_path = Path(tmp) / "text.txt"
+        ps_path = Path(tmp) / "speech.ps1"
+        text_path.write_text(text, encoding="utf-8")
         ps = f"""
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Speech
 $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $s.Rate = -1
 $s.Volume = 100
-try {{
-  $ru = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name -like 'ru*' }} | Select-Object -First 1
-  if ($ru) {{ $s.SelectVoice($ru.VoiceInfo.Name) }}
-}} catch {{}}
+$selected = $false
+foreach ($name in @('Microsoft Irina Desktop', 'Microsoft Pavel Desktop', 'Microsoft Irina')) {{
+  try {{ $s.SelectVoice($name); $selected = $true; break }} catch {{}}
+}}
+if (-not $selected) {{
+  try {{
+    $ru = $s.GetInstalledVoices() | Where-Object {{ $_.VoiceInfo.Culture.Name -like 'ru*' }} | Select-Object -First 1
+    if ($ru) {{ $s.SelectVoice($ru.VoiceInfo.Name) }}
+  }} catch {{}}
+}}
+$text = [System.IO.File]::ReadAllText('{str(text_path).replace("'", "''")}', [System.Text.Encoding]::UTF8)
 $s.SetOutputToWaveFile('{str(wav).replace("'", "''")}')
-$s.Speak(@'
-{text.replace("'", "''")}
-'@)
+$s.Speak($text)
 $s.Dispose()
 """
-        subprocess.run(
-            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
-            check=True,
+        ps_path.write_text(ps, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(ps_path),
+            ],
+            check=False,
             capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
         )
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"Windows SAPI вернул {proc.returncode}: {(proc.stderr or '').strip()[:300]}"
+            )
         if not wav.is_file() or wav.stat().st_size < 100:
-            raise RuntimeError("Windows SAPI не создал wav")
+            raise RuntimeError(
+                "Windows SAPI не создал wav: "
+                f"{(proc.stderr or proc.stdout or '').strip()[:300]}"
+            )
         subprocess.run(
             [ffmpeg, "-y", "-i", str(wav), "-q:a", "4", str(out_mp3)],
             check=True,

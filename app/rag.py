@@ -21,6 +21,8 @@ from typing import Any
 from app import config
 from app.agent_flow.prompts import RAG_CONTEXT_RULES, RAG_SYSTEM
 from app.day21_search import search_candidates, search_documents
+from app.day23_retrieval import VARIANTS as DAY23_VARIANTS
+from app.day23_retrieval import search_variant
 from app.deepseek_client import chat_completion_messages, extract_text
 
 RAG_STRATEGY = "structural"
@@ -30,6 +32,7 @@ SHADOW_THRESHOLD = 0.0
 UNCERTAIN_TOP1 = 0.40
 TEMPERATURE = 0.2
 NOT_FOUND_ANSWER = "В найденных чанках этого нет."
+DAY23_RERANK_VARIANTS = ("vector_filter", "hybrid_rewrite")
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
 
@@ -62,11 +65,25 @@ def _as_text(value: Any) -> str:
 
 
 def build_context(results: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """Пронумерованные блоки ``[n]``: порядок по score, дедуп, текст целиком."""
+    """Пронумерованные блоки ``[n]``: порядок, дедуп, текст целиком.
+
+    Если в строке есть ``rank`` (routed v2), порядок задаёт он: RRF уже
+    решил, что важнее, а ``score`` остаётся cosine для порога и решения.
+    Без ``rank`` поведение прежнее — по ``score``.
+    """
+    def order_key(item: dict[str, Any]) -> tuple[int, int, float]:
+        rank = item.get("rank")
+        try:
+            value = int(rank)
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            return (0, value, 0.0)
+        return (1, 0, -float(item.get("score") or 0.0))
+
     ordered = sorted(
         (dict(item) for item in results),
-        key=lambda item: float(item.get("score") or 0.0),
-        reverse=True,
+        key=order_key,
     )
     seen_chunks: set[str] = set()
     seen_texts: set[str] = set()
@@ -210,13 +227,15 @@ def apply_citations(
         if not citation.get("valid"):
             continue
         found = by_chunk.get(citation["chunk_id"]) or {}
+        raw_score = found.get("score")
         sources.append(
             {
                 "n": citation["n"],
                 "chunk_id": citation["chunk_id"],
                 "source": citation["source"],
                 "section": citation["section"],
-                "score": round(float(found.get("score") or 0.0), 6),
+                # Чисто лексический кандидат дня 23 не имеет cosine: null, не 0.
+                "score": None if raw_score is None else round(float(raw_score), 6),
             }
         )
     return text, citations, citations_valid, sources
@@ -225,19 +244,39 @@ def apply_citations(
 def top_metrics(results: list[dict[str, Any]]) -> tuple[float | None, float | None, float | None]:
     if not results:
         return None, None, None
-    top1 = round(float(results[0].get("score") or 0.0), 6)
-    if len(results) < 2:
+    scores = sorted(
+        (float(item.get("score") or 0.0) for item in results),
+        reverse=True,
+    )
+    top1 = round(scores[0], 6)
+    if len(scores) < 2:
         return top1, None, None
-    top2 = round(float(results[1].get("score") or 0.0), 6)
+    top2 = round(scores[1], 6)
     return top1, top2, round(top1 - top2, 6)
 
 
-def decide(*, ok: bool, results: list[dict[str, Any]], top1: float | None, cited: bool) -> str:
-    """Порядок: unavailable → not_found → uncertain (score) → answer/uncertain."""
+def decide(
+    *,
+    ok: bool,
+    results: list[dict[str, Any]],
+    top1: float | None,
+    cited: bool,
+    rerank_gate: dict[str, Any] | None = None,
+) -> str:
+    """Порядок: unavailable → not_found → uncertain (score) → answer/uncertain.
+
+    Для реранк-вариантов дня 23 решение опирается на ``rerank_gate.passed``,
+    а не на низкий cosine: порог реранкера — единственный судья отсечения.
+    Без ``rerank_gate`` поведение прежнее (день 22).
+    """
     if not ok:
         return "unavailable"
     if not results:
         return "not_found"
+    if rerank_gate is not None:
+        if not bool(rerank_gate.get("passed")):
+            return "not_found"
+        return "answer" if cited else "uncertain"
     if top1 is not None and top1 < UNCERTAIN_TOP1:
         return "uncertain"
     return "answer" if cited else "uncertain"
@@ -259,6 +298,14 @@ def retrieval_view(
             "source": _as_text(item.get("source")),
             "section": _as_text(item.get("section")),
         }
+        if item.get("rrf_score") is not None:
+            row["rrf_score"] = round(float(item.get("rrf_score") or 0.0), 6)
+        if item.get("channels"):
+            row["channels"] = list(item.get("channels") or [])
+        if item.get("channel_ranks"):
+            row["channel_ranks"] = dict(item.get("channel_ranks") or {})
+        if item.get("collection"):
+            row["collection"] = _as_text(item.get("collection"))
         if include_text:
             row["text"] = _as_text(item.get("text"))
             row["chars"] = len(_as_text(item.get("text")))
@@ -266,7 +313,7 @@ def retrieval_view(
     threshold = search.get("threshold")
     if threshold is None:
         threshold = manifest_info()["threshold"]
-    return {
+    view = {
         "state": "found" if results else "empty",
         "strategy": _as_text(search.get("strategy")) or RAG_STRATEGY,
         "k": int(search.get("k") or RAG_K),
@@ -277,6 +324,18 @@ def retrieval_view(
         "error_kind": None,
         "results": view_results,
     }
+    if search.get("candidate_k") is not None:
+        view["candidate_k"] = int(search.get("candidate_k") or 0)
+    if search.get("thresholds"):
+        view["thresholds"] = {
+            key: float(value)
+            for key, value in dict(search.get("thresholds") or {}).items()
+        }
+    if search.get("retrieval"):
+        view["retrieval"] = _as_text(search.get("retrieval"))
+    if search.get("topology"):
+        view["topology"] = _as_text(search.get("topology"))
+    return view
 
 
 def error_view(search: dict[str, Any]) -> dict[str, Any]:
@@ -291,6 +350,85 @@ def error_view(search: dict[str, Any]) -> dict[str, Any]:
         "margin": None,
         "error_kind": _as_text(search.get("error_kind")) or "search_failed",
         "results": [],
+    }
+
+
+def variant_error_view(search: dict[str, Any], variant: str | None) -> dict[str, Any]:
+    """Ошибка дня 23: конверт, не 500; baseline не подменяется."""
+    return {
+        "state": "error",
+        "strategy": "day23",
+        "variant": variant,
+        "k": int(search.get("k_after") or RAG_K),
+        "k_before": search.get("k_before"),
+        "k_after": search.get("k_after"),
+        "quotas": dict(search.get("quotas") or {}),
+        "threshold": search.get("threshold"),
+        "top1": None,
+        "top2": None,
+        "margin": None,
+        "error_kind": _as_text(search.get("error_kind")) or "search_failed",
+        "rerank_gate": search.get("rerank_gate"),
+        "per_channel": {},
+        "results": [],
+    }
+
+
+def variant_retrieval_view(
+    search: dict[str, Any],
+    *,
+    include_text: bool = False,
+) -> dict[str, Any]:
+    """Выдача дня 23: variant/k_before/k_after, per_channel, rerank_gate.
+
+    ``results[].score`` остаётся cosine (у чисто лексического кандидата —
+    ``None``); ``rrf_score`` и ``rerank_score`` — отдельные поля.
+    """
+    results = list(search.get("results") or [])
+    view_results: list[dict[str, Any]] = []
+    scores: list[float] = []
+    for rank, item in enumerate(results, start=1):
+        raw_score = item.get("score")
+        score = None if raw_score is None else round(float(raw_score), 6)
+        if score is not None:
+            scores.append(score)
+        row = {
+            "rank": rank,
+            "chunk_id": _as_text(item.get("chunk_id")),
+            "score": score,
+            "source": _as_text(item.get("source")),
+            "section": _as_text(item.get("section")),
+        }
+        if item.get("rrf_score") is not None:
+            row["rrf_score"] = round(float(item.get("rrf_score") or 0.0), 6)
+        if item.get("rerank_score") is not None:
+            row["rerank_score"] = round(float(item.get("rerank_score") or 0.0), 6)
+        if item.get("channels"):
+            row["channels"] = list(item.get("channels") or [])
+        if item.get("channel_ranks"):
+            row["channel_ranks"] = dict(item.get("channel_ranks") or {})
+        if include_text:
+            row["text"] = _as_text(item.get("text"))
+            row["chars"] = len(_as_text(item.get("text")))
+        view_results.append(row)
+    top1 = round(scores[0], 6) if scores else None
+    top2 = round(scores[1], 6) if len(scores) > 1 else None
+    return {
+        "state": "found" if results else "empty",
+        "strategy": "day23",
+        "variant": _as_text(search.get("variant")) or None,
+        "k": int(search.get("k_after") or RAG_K),
+        "k_before": search.get("k_before"),
+        "k_after": search.get("k_after"),
+        "quotas": dict(search.get("quotas") or {}),
+        "threshold": search.get("threshold"),
+        "top1": top1,
+        "top2": top2,
+        "margin": round(top1 - top2, 6) if top1 is not None and top2 is not None else None,
+        "error_kind": None,
+        "rerank_gate": search.get("rerank_gate"),
+        "per_channel": search.get("per_channel") or {},
+        "results": view_results,
     }
 
 
@@ -316,11 +454,22 @@ async def ask_rag(
     *,
     llm_call: LlmFn | None = None,
     search_fn: SearchFn | None = None,
+    routed_fn: SearchFn | None = None,
     shadow_fn: SearchFn | None = None,
     with_shadow: bool = False,
     include_text: bool = False,
+    retrieval: str | None = None,
+    retrieval_variant: str | None = None,
+    variant_fn: SearchFn | None = None,
+    variant_index: str | None = None,
+    variant_threshold: float | None = None,
 ) -> dict[str, Any]:
-    """Один вопрос в одной моде. Роут и раннер зовут эту функцию."""
+    """Один вопрос в одной моде. Роут и раннер зовут эту функцию.
+
+    Без ``retrieval_variant`` поведение дня 22 (``structural``,
+    ``search_documents``, ``k=5``). С вариантом дня 23 вызывается
+    ``search_variant``; второй этап стоит до ``build_context``.
+    """
     started = time.perf_counter()
     llm = llm_call or chat_completion_messages
     text = (prompt or "").strip()
@@ -343,7 +492,68 @@ async def ask_rag(
             "shadow": [],
         }
 
-    search = await (search_fn or search_documents)(text, k=RAG_K, strategy=RAG_STRATEGY)
+    selected = (retrieval or config.RAG_RETRIEVAL or "structural").strip().lower()
+    chosen_variant: str | None = None
+    if retrieval_variant is not None:
+        chosen_variant = str(retrieval_variant).strip().lower()
+        if chosen_variant not in DAY23_VARIANTS:
+            payload = {
+                "ok": False,
+                "error_kind": "invalid_variant",
+                "error": f"неизвестный retrieval_variant: {retrieval_variant}",
+                "variant": chosen_variant,
+                "k_before": config.DAY23_K_BEFORE,
+                "k_after": config.DAY23_K_AFTER,
+                "threshold": None,
+                "results": [],
+            }
+            return {
+                "answer": (
+                    f"Поиск недоступен (invalid_variant): неизвестный вариант "
+                    f"{retrieval_variant}. Допустимые: {', '.join(DAY23_VARIANTS)}."
+                ),
+                "mode": "rag",
+                "model": None,
+                "decision": "unavailable",
+                "sources": [],
+                "retrieval": variant_error_view(payload, chosen_variant),
+                "citations_valid": False,
+                "citations": [],
+                "usage": None,
+                "latency_ms": round((time.perf_counter() - started) * 1000),
+                "shadow": [],
+            }
+        search = await (variant_fn or search_variant)(
+            text,
+            variant=chosen_variant,
+            index_version=variant_index or config.DAY23_DEFAULT_INDEX,
+            k_before=config.DAY23_K_BEFORE,
+            k_after=config.DAY23_K_AFTER,
+            threshold=variant_threshold,
+        )
+    elif selected == "routed":
+        # P2-маршрут в P1 не обслуживается: app.retrieval/* в открытый
+        # репозиторий не входит. Инжектированный routed_fn нужен только
+        # P2-тестам/отдельной ветке; без него — явная ошибка, не fallback.
+        if routed_fn is None:
+            search = {
+                "ok": False,
+                "error_kind": "invalid_variant",
+                "error": "routed — P2, вне P1",
+                "results": [],
+            }
+        else:
+            search = await routed_fn(
+                text,
+                k=RAG_K,
+                candidate_k=config.RAG_CANDIDATE_K,
+            )
+    else:
+        search = await (search_fn or search_documents)(
+            text,
+            k=RAG_K,
+            strategy=RAG_STRATEGY,
+        )
 
     if not search.get("ok"):
         return {
@@ -352,7 +562,11 @@ async def ask_rag(
             "model": None,
             "decision": "unavailable",
             "sources": [],
-            "retrieval": error_view(search),
+            "retrieval": (
+                variant_error_view(search, chosen_variant)
+                if chosen_variant is not None
+                else error_view(search)
+            ),
             "citations_valid": False,
             "citations": [],
             "usage": None,
@@ -361,7 +575,11 @@ async def ask_rag(
         }
 
     results = list(search.get("results") or [])
-    retrieval = retrieval_view(search, include_text=include_text)
+    retrieval = (
+        variant_retrieval_view(search, include_text=include_text)
+        if chosen_variant is not None
+        else retrieval_view(search, include_text=include_text)
+    )
     top1, _top2, _margin = top_metrics(results)
 
     if not results:
@@ -389,6 +607,11 @@ async def ask_rag(
         results=results,
         top1=top1,
         cited=bool(sources),
+        rerank_gate=(
+            search.get("rerank_gate")
+            if chosen_variant in DAY23_RERANK_VARIANTS
+            else None
+        ),
     )
     if decision == "uncertain":
         note = (
