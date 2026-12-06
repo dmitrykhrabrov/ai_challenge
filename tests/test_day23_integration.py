@@ -288,7 +288,8 @@ def test_ask_rag_without_variant_does_not_touch_variant_fn() -> None:
     )
     assert called == []
     assert result["retrieval"]["strategy"] == "structural"
-    assert result["decision"] == "answer"
+    # День 24: ссылка без подтверждённой цитаты — uncertain, не answer.
+    assert result["decision"] == "uncertain"
     assert result["sources"][0]["chunk_id"] == "c1"
     assert result["retrieval"]["k"] == RAG_K
 
@@ -308,7 +309,8 @@ def test_ask_rag_variant_end_to_end_with_citations() -> None:
             retrieval_variant="hybrid_rewrite",
         )
     )
-    assert result["decision"] == "answer"
+    # День 24: ссылка без подтверждённой цитаты — uncertain, не answer.
+    assert result["decision"] == "uncertain"
     assert result["sources"] and result["sources"][0]["chunk_id"] == "c1"
     retrieval = result["retrieval"]
     assert retrieval["variant"] == "hybrid_rewrite"
@@ -333,7 +335,8 @@ def test_ask_rag_lexical_only_citation_has_null_cosine() -> None:
             retrieval_variant="hybrid_rewrite",
         )
     )
-    assert result["decision"] == "answer"
+    # День 24: ссылка без подтверждённой цитаты — uncertain, не answer.
+    assert result["decision"] == "uncertain"
     assert result["sources"][0]["chunk_id"] == "c2"
     assert result["sources"][0]["score"] is None  # не 0.0
 

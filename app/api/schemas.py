@@ -170,6 +170,22 @@ class RagSource(BaseModel):
     score: float | None = None
 
 
+class RagQuote(BaseModel):
+    """Цитата дня 24: текст как написала модель и результат сверки с чанком."""
+
+    n: int
+    chunk_id: str
+    source: str
+    section: str | None = None
+    quote: str
+    found: bool
+    normalized: bool
+    reason: Literal[
+        "short", "not_in_chunk", "parse_error", "invalid_ref", "too_long"
+    ] | None = None
+    chars: int
+
+
 class RagRetrievalResult(BaseModel):
     rank: int
     chunk_id: str
@@ -209,6 +225,10 @@ class RagAskResponse(BaseModel):
     sources: list[RagSource] = Field(default_factory=list)
     retrieval: RagRetrieval | None = None
     citations_valid: bool
+    # День 24: аддитивные поля, старый контракт не меняется.
+    quotes: list[RagQuote] = Field(default_factory=list)
+    quotes_valid: bool = False
+    refusal_reason: str | None = None
     usage: dict | None = None
     latency_ms: int
 

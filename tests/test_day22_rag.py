@@ -203,7 +203,7 @@ def test_decide_priority_and_boundaries() -> None:
     [
         (_search(ok=False, error_kind="embedding_unavailable"), "unavailable", False),
         (_search(ok=True), "not_found", False),
-        (_search(_item("c1", 0.39, "one")), "uncertain", True),
+        (_search(_item("c1", 0.39, "one")), "not_found", False),
     ],
 )
 def test_ask_rag_decision_paths(
@@ -328,7 +328,9 @@ def test_shadow_uses_k10_threshold0_and_does_not_change_answer() -> None:
     assert shadow_calls == [{"k": 10, "threshold": 0.0, "strategy": "structural"}]
     assert len(result["retrieval"]["results"]) == 5
     assert len(result["shadow"]) == 10
-    assert result["decision"] == "answer"
+    # День 24: ссылки без цитат не дают answer.
+    assert result["decision"] == "uncertain"
+    assert result["quotes"] == []
     assert result["shadow"][0]["score"] >= result["shadow"][1]["score"]
 
 

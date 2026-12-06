@@ -13,6 +13,7 @@ from app.api.errors import agent_http_errors
 from app.api.schemas import (
     RagAskRequest,
     RagAskResponse,
+    RagQuote,
     RagRetrieval,
     RagRetrievalResult,
     RagSource,
@@ -75,6 +76,9 @@ async def rag_ask(body: RagAskRequest) -> RagAskResponse:
         sources=[RagSource(**item) for item in result.get("sources") or []],
         retrieval=retrieval,
         citations_valid=bool(result.get("citations_valid")),
+        quotes=[RagQuote(**item) for item in result.get("quotes") or []],
+        quotes_valid=bool(result.get("quotes_valid")),
+        refusal_reason=result.get("refusal_reason"),
         usage=result.get("usage"),
         latency_ms=int(result.get("latency_ms") or 0),
     )

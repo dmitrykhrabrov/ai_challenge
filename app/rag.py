@@ -1,8 +1,12 @@
-"""День 22: RAG-запрос «вопрос → поиск → контекст → LLM → ответ со ссылками».
+"""День 22 + день 24: RAG «вопрос → поиск → контекст → LLM → ответ».
 
 Один пайплайн для двух мод: ``rag`` (пять чанков structural, ссылки ``[n]``)
 и ``no_rag`` (то же ядро промпта, без контекста и без инструментов). Моды
 stateless: ни сессии, ни истории, ни профиля, ни памяти.
+
+День 24 добавляет обязательные цитаты ``[n] «фрагмент»``, их разбор и сверку
+с текстом своего чанка, а также гейт релевантности: при слабом контексте
+LLM не вызывается, ответ — отказ с просьбой уточнить.
 
 Теневая выдача (k=10, порог 0) считается тем же кодом поиска только для
 журнала прогона и на ответ не влияет.
@@ -13,7 +17,9 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import string
 import time
+import unicodedata
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -33,6 +39,46 @@ UNCERTAIN_TOP1 = 0.40
 TEMPERATURE = 0.2
 NOT_FOUND_ANSWER = "В найденных чанках этого нет."
 DAY23_RERANK_VARIANTS = ("vector_filter", "hybrid_rewrite")
+
+# День 24: цитаты, сверка с чанком и отказ по порогу.
+QUOTE_MAX_CHARS = 500
+QUOTE_MIN_WORDS = 3
+REFUSAL_HEAD = "В найденных чанках этого нет."
+REFUSAL_MARKER = "в найденных чанках этого нет"
+CLARIFICATION_MARKER = "уточните"
+REFUSAL_TOPICS_TAIL = "Уточните, о чём речь: {topics}."
+REFUSAL_NO_TOPICS_TAIL = "Уточните, о каком разделе, классе или процессе речь."
+ELLIPSIS_RE = re.compile(r"\s*(?:…|\.{3})\s*")
+FENCE_RE = re.compile(r"```[^\n`]*\n?(.*?)```", re.S)
+QUOTE_OPENERS = {"«": "»", "“": "”", '"': '"'}
+QUOTE_TRANSLATION = str.maketrans(
+    {
+        "«": '"',
+        "»": '"',
+        "“": '"',
+        "”": '"',
+        "„": '"',
+        "‟": '"',
+        "″": '"',
+        "‘": "'",
+        "’": "'",
+        "‚": "'",
+        "‛": "'",
+        "′": "'",
+        "—": "-",
+        "–": "-",
+        "−": "-",
+    }
+)
+TRIM_PUNCTUATION = string.punctuation + "«»“”„‟‘’‚‛…–—−"
+_IDENTIFIER_RE = re.compile(
+    r"(?:[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)"
+    r"|(?:[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*)"
+    r"|(?:[A-Za-z_][A-Za-z0-9_]*_[A-Za-z0-9_]+)"
+    r"|(?:[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)"
+    r"|(?:[A-Z][A-Za-z0-9]*)"
+    r"|(?:\d)"
+)
 
 CITATION_RE = re.compile(r"\[(\d+)\]")
 
@@ -153,6 +199,286 @@ def _render_blocks(blocks: list[dict[str, Any]]) -> str:
     return "\n".join(lines).strip()
 
 
+# ---------------------------------------------------------------------------
+# День 24: разбор цитат, нормализация и сверка с текстом чанка
+# ---------------------------------------------------------------------------
+
+
+def _word_count(text: str) -> int:
+    return len(re.findall(r"\w+", text, re.UNICODE))
+
+
+def _has_exact_token(text: str) -> bool:
+    """Число или идентификатор: короткая цитата с ним не отбрасывается."""
+    for raw in text.split():
+        token = raw.strip(TRIM_PUNCTUATION)
+        if not token:
+            continue
+        if _IDENTIFIER_RE.search(token):
+            return True
+    return False
+
+
+def normalize_text(text: str, *, trim: bool = False) -> str:
+    """Нормализация дня 24: NFKC, пробелы, перенос, кавычки/тире, casefold."""
+    value = unicodedata.normalize("NFKC", _as_text(text))
+    value = value.replace("\u00ad", "")
+    value = re.sub(r"\s+", " ", value)
+    value = value.translate(QUOTE_TRANSLATION)
+    value = value.casefold()
+    if trim:
+        value = value.strip().strip(TRIM_PUNCTUATION)
+    return value
+
+
+def _truncate_quote(text: str) -> str:
+    if len(text) <= QUOTE_MAX_CHARS:
+        return text
+    cut = text[:QUOTE_MAX_CHARS]
+    boundary = max(cut.rfind(" "), cut.rfind("\n"), cut.rfind("\t"))
+    if boundary > 0:
+        cut = cut[:boundary]
+    return cut.rstrip()
+
+
+def normalize_answer_format(answer: str) -> tuple[str, bool]:
+    """Снять код-фенсы и развернуть JSON с полем ``answer``.
+
+    Возвращает текст для разбора и признак нарушения формата. Повторного
+    вызова LLM нет: что пришло, то и разбираем.
+    """
+    text = _as_text(answer)
+    violation = False
+    if "```" in text:
+        violation = True
+        fenced = FENCE_RE.findall(text)
+        if fenced:
+            text = "\n".join(fenced).strip()
+        else:
+            text = text.replace("```", "").strip()
+    stripped = text.strip()
+    if stripped.startswith("{") and stripped.endswith("}"):
+        try:
+            data = json.loads(stripped)
+        except (json.JSONDecodeError, ValueError):
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("answer"), str):
+            text = data["answer"]
+            violation = True
+    return text.strip(), violation
+
+
+def parse_quotes(answer: str) -> tuple[list[dict[str, Any]], int]:
+    """Пары ``(n, цитата)`` из текста ответа.
+
+    Цитата привязывается к ближайшему предшествующему ``[n]``; несколько
+    номеров подряд — к последнему. Цитата без номера попадает в
+    ``unlinked_quotes``. Незакрытая — ``parse_error``, длинная — ``too_long``.
+    """
+    text = _as_text(answer)
+    entries: list[dict[str, Any]] = []
+    unlinked = 0
+    last_n = 0
+    index = 0
+    while index < len(text):
+        if text[index] == "[":
+            match = CITATION_RE.match(text, index)
+            if match:
+                last_n = int(match.group(1))
+                index = match.end()
+                continue
+        opener = text[index]
+        closer = QUOTE_OPENERS.get(opener)
+        if closer is None:
+            index += 1
+            continue
+
+        depth = 1
+        cursor = index + 1
+        closed = False
+        while cursor < len(text):
+            char = text[cursor]
+            if opener == closer:
+                if char == closer:
+                    depth -= 1
+                    if depth == 0:
+                        closed = True
+                        break
+            else:
+                if char == opener:
+                    depth += 1
+                elif char == closer:
+                    depth -= 1
+                    if depth == 0:
+                        closed = True
+                        break
+            cursor += 1
+
+        content = text[index + 1 : cursor]
+        end = cursor + 1 if closed else len(text)
+        index = end
+        # Перенос строки внутри цитаты склеивается в пробел.
+        content = content.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+        content = content.strip()
+        if not content:
+            continue
+        entry: dict[str, Any] = {"n": last_n, "quote": content, "reason": None}
+        if not closed:
+            entry["reason"] = "parse_error"
+        elif len(content) > QUOTE_MAX_CHARS:
+            entry["quote"] = _truncate_quote(content)
+            entry["reason"] = "too_long"
+        entries.append(entry)
+        if last_n == 0:
+            unlinked += 1
+    return entries, unlinked
+
+
+def check_quote(quote: str, chunk_text: str) -> tuple[bool, bool, str | None]:
+    """Сверить цитату с текстом чанка.
+
+    Возвращает ``(found, normalized, reason)``. Многоточие делит цитату на
+    фрагменты; подтверждена только если найдены все. Пересказ не спасается.
+    """
+    fragments = [part.strip() for part in ELLIPSIS_RE.split(_as_text(quote)) if part.strip()]
+    if not fragments:
+        return False, False, "not_in_chunk"
+    if _word_count(quote) < QUOTE_MIN_WORDS and not _has_exact_token(quote):
+        return False, False, "short"
+    normalized_chunk = normalize_text(chunk_text)
+    any_normalized = False
+    for fragment in fragments:
+        if fragment in chunk_text:
+            continue
+        normalized_fragment = normalize_text(fragment, trim=True)
+        if normalized_fragment and normalized_fragment in normalized_chunk:
+            any_normalized = True
+            continue
+        return False, False, "not_in_chunk"
+    return True, any_normalized, None
+
+
+def extract_quotes(
+    answer: str,
+    blocks: list[dict[str, Any]],
+    citations: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], bool, int]:
+    """Разобрать ответ и вернуть ``quotes``, ``quotes_valid`` и ``unlinked``."""
+    entries, unlinked = parse_quotes(answer)
+    validity = {int(item.get("n") or 0): bool(item.get("valid")) for item in citations}
+    quotes: list[dict[str, Any]] = []
+    for entry in entries:
+        n = int(entry.get("n") or 0)
+        block = blocks[n - 1] if 1 <= n <= len(blocks) else None
+        quote_text = _as_text(entry.get("quote"))
+        reason = entry.get("reason")
+        found = False
+        normalized = False
+        if reason is None:
+            if n == 0 or block is None or not validity.get(n, False):
+                reason = "invalid_ref"
+            else:
+                found, normalized, reason = check_quote(
+                    quote_text, _as_text(block.get("text"))
+                )
+        quotes.append(
+            {
+                "n": n,
+                "chunk_id": _as_text(block.get("chunk_id")) if block else "",
+                "source": _as_text(block.get("source")) if block else "",
+                "section": _as_text(block.get("section")) if block else "",
+                "quote": quote_text,
+                "found": bool(found),
+                "normalized": bool(normalized),
+                "reason": reason,
+                "chars": len(quote_text),
+            }
+        )
+    quotes_valid = bool(quotes) and all(item["found"] for item in quotes)
+    return quotes, quotes_valid, unlinked
+
+
+def refusal_topics(results: list[dict[str, Any]], *, limit: int = 5, max_topics: int = 3) -> list[str]:
+    """Темы из top-5: ``section`` с фолбэком на ``source``, до 3 уникальных."""
+    topics: list[str] = []
+    for item in list(results)[:limit]:
+        topic = _as_text(item.get("section")).strip() or _as_text(item.get("source")).strip()
+        if topic and topic not in topics:
+            topics.append(topic)
+        if len(topics) >= max_topics:
+            break
+    return topics
+
+
+def clarification_text(results: list[dict[str, Any]]) -> str:
+    """Каноническая просьба уточнить: до 3 тем из top-5 или общая фраза."""
+    topics = refusal_topics(results)
+    if topics:
+        return REFUSAL_TOPICS_TAIL.format(topics="; ".join(topics))
+    return REFUSAL_NO_TOPICS_TAIL
+
+
+def refusal_answer(results: list[dict[str, Any]]) -> str:
+    return f"{REFUSAL_HEAD} {clarification_text(results)}"
+
+
+def ensure_refusal_clarification(
+    answer: str,
+    sources: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+) -> str:
+    """Дописать «Уточните…» к отказу модели, не переписывая сам ответ.
+
+    Трогаем только случай, когда модель сказала «в найденных чанках этого
+    нет», но не попросила уточнить, и валидных ссылок нет. Факты модели не
+    удаляются: иначе сочинённый ответ выглядел бы чистым отказом.
+    """
+    text = _as_text(answer)
+    folded = text.casefold()
+    if (
+        REFUSAL_MARKER in folded
+        and CLARIFICATION_MARKER not in folded
+        and not sources
+    ):
+        return f"{text}\n\n{clarification_text(results)}".strip()
+    return text
+
+
+def relevance_gate(
+    results: list[dict[str, Any]],
+    top1: float | None,
+    *,
+    variant: str | None,
+    rerank_gate: dict[str, Any] | None,
+) -> tuple[bool, str | None]:
+    """Гейт релевантности до вызова LLM.
+
+    Для реранк-вариантов судья — ``rerank_gate.passed`` (порог 0,5), для
+    остальных — cosine ``top1`` и ``UNCERTAIN_TOP1`` (0,40).
+    """
+    if not results:
+        return False, "empty_results"
+    if variant in DAY23_RERANK_VARIANTS:
+        if not bool((rerank_gate or {}).get("passed")):
+            return False, "rerank_gate"
+        return True, None
+    if top1 is not None and top1 < UNCERTAIN_TOP1:
+        return False, "below_threshold"
+    return True, None
+
+
+def _answer_if_supported(cited: bool, quotes: list[dict[str, Any]] | None) -> str:
+    if not cited:
+        return "uncertain"
+    if quotes is None:
+        return "answer"
+    if any(item.get("found") for item in quotes) and not any(
+        not item.get("found") for item in quotes
+    ):
+        return "answer"
+    return "uncertain"
+
+
 def apply_citations(
     answer: str,
     blocks: list[dict[str, Any]],
@@ -262,12 +588,17 @@ def decide(
     top1: float | None,
     cited: bool,
     rerank_gate: dict[str, Any] | None = None,
+    quotes: list[dict[str, Any]] | None = None,
 ) -> str:
     """Порядок: unavailable → not_found → uncertain (score) → answer/uncertain.
 
     Для реранк-вариантов дня 23 решение опирается на ``rerank_gate.passed``,
     а не на низкий cosine: порог реранкера — единственный судья отсечения.
     Без ``rerank_gate`` поведение прежнее (день 22).
+
+    ``quotes`` передаёт день 24: ``answer`` только при валидной ссылке,
+    подтверждённой цитате и отсутствии неподтверждённых. ``quotes=None``
+    сохраняет поведение дня 22 для старых вызовов.
     """
     if not ok:
         return "unavailable"
@@ -276,10 +607,10 @@ def decide(
     if rerank_gate is not None:
         if not bool(rerank_gate.get("passed")):
             return "not_found"
-        return "answer" if cited else "uncertain"
+        return _answer_if_supported(cited, quotes)
     if top1 is not None and top1 < UNCERTAIN_TOP1:
         return "uncertain"
-    return "answer" if cited else "uncertain"
+    return _answer_if_supported(cited, quotes)
 
 
 def retrieval_view(
@@ -487,6 +818,12 @@ async def ask_rag(
             "retrieval": None,
             "citations_valid": False,
             "citations": [],
+            "quotes": [],
+            "quotes_valid": False,
+            "refusal_reason": None,
+            "format_violation": False,
+            "unlinked_quotes": 0,
+            "llm_called": True,
             "usage": _usage(raw),
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "shadow": [],
@@ -519,6 +856,12 @@ async def ask_rag(
                 "retrieval": variant_error_view(payload, chosen_variant),
                 "citations_valid": False,
                 "citations": [],
+                "quotes": [],
+                "quotes_valid": False,
+                "refusal_reason": None,
+                "format_violation": False,
+                "unlinked_quotes": 0,
+                "llm_called": False,
                 "usage": None,
                 "latency_ms": round((time.perf_counter() - started) * 1000),
                 "shadow": [],
@@ -569,6 +912,12 @@ async def ask_rag(
             ),
             "citations_valid": False,
             "citations": [],
+            "quotes": [],
+            "quotes_valid": False,
+            "refusal_reason": None,
+            "format_violation": False,
+            "unlinked_quotes": 0,
+            "llm_called": False,
             "usage": None,
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "shadow": [],
@@ -584,7 +933,7 @@ async def ask_rag(
 
     if not results:
         return {
-            "answer": NOT_FOUND_ANSWER,
+            "answer": refusal_answer(results),
             "mode": "rag",
             "model": None,
             "decision": "not_found",
@@ -592,6 +941,43 @@ async def ask_rag(
             "retrieval": retrieval,
             "citations_valid": False,
             "citations": [],
+            "quotes": [],
+            "quotes_valid": False,
+            "refusal_reason": "empty_results",
+            "format_violation": False,
+            "unlinked_quotes": 0,
+            "llm_called": False,
+            "usage": None,
+            "latency_ms": round((time.perf_counter() - started) * 1000),
+            "shadow": await _shadow(text, shadow_fn, with_shadow, include_text),
+        }
+
+    # День 24: гейт релевантности до вызова LLM. Ниже порога модель не зовём.
+    gate_rerank = (
+        search.get("rerank_gate") if chosen_variant in DAY23_RERANK_VARIANTS else None
+    )
+    gate_passed, gate_reason = relevance_gate(
+        results,
+        top1,
+        variant=chosen_variant,
+        rerank_gate=gate_rerank,
+    )
+    if not gate_passed:
+        return {
+            "answer": refusal_answer(results),
+            "mode": "rag",
+            "model": None,
+            "decision": "not_found",
+            "sources": [],
+            "retrieval": retrieval,
+            "citations_valid": False,
+            "citations": [],
+            "quotes": [],
+            "quotes_valid": False,
+            "refusal_reason": gate_reason,
+            "format_violation": False,
+            "unlinked_quotes": 0,
+            "llm_called": False,
             "usage": None,
             "latency_ms": round((time.perf_counter() - started) * 1000),
             "shadow": await _shadow(text, shadow_fn, with_shadow, include_text),
@@ -600,26 +986,38 @@ async def ask_rag(
     context, blocks = build_context(results)
     messages = build_messages(text, blocks, "rag")
     raw = await llm(messages, temperature=TEMPERATURE)
-    answer = extract_text(raw)
-    answer, citations, citations_valid, sources = apply_citations(answer, blocks, results)
+    # P2-маршрут (`routed`) вне дня 24: контракт цитат к нему не применяется.
+    quote_rules = not (chosen_variant is None and selected == "routed")
+    if quote_rules:
+        parsed_answer, format_violation = normalize_answer_format(extract_text(raw))
+    else:
+        parsed_answer, format_violation = extract_text(raw), False
+    answer, citations, citations_valid, sources = apply_citations(
+        parsed_answer, blocks, results
+    )
+    if quote_rules:
+        quotes, quotes_valid, unlinked_quotes = extract_quotes(
+            parsed_answer, blocks, citations
+        )
+    else:
+        quotes, quotes_valid, unlinked_quotes = [], False, 0
     decision = decide(
         ok=True,
         results=results,
         top1=top1,
         cited=bool(sources),
-        rerank_gate=(
-            search.get("rerank_gate")
-            if chosen_variant in DAY23_RERANK_VARIANTS
-            else None
-        ),
+        rerank_gate=gate_rerank,
+        quotes=quotes if quote_rules else None,
     )
     if decision == "uncertain":
-        note = (
-            "По найденному не уверен: ссылок на блоки в ответе нет."
-            if not sources
-            else "По найденному не уверен."
-        )
+        if not sources:
+            note = "По найденному не уверен: ссылок на блоки в ответе нет."
+        elif not any(item.get("found") for item in quotes):
+            note = "По найденному не уверен: подтверждённых цитат нет."
+        else:
+            note = "По найденному не уверен: часть цитат не подтверждена источником."
         answer = f"{answer}\n\n{note}".strip()
+    answer = ensure_refusal_clarification(answer, sources, results)
 
     latency_ms = round((time.perf_counter() - started) * 1000)
     shadow = await _shadow(text, shadow_fn, with_shadow, include_text)
@@ -632,6 +1030,12 @@ async def ask_rag(
         "retrieval": retrieval,
         "citations_valid": citations_valid,
         "citations": citations,
+        "quotes": quotes,
+        "quotes_valid": quotes_valid,
+        "refusal_reason": None,
+        "format_violation": format_violation,
+        "unlinked_quotes": unlinked_quotes,
+        "llm_called": True,
         "usage": _usage(raw),
         "latency_ms": latency_ms,
         "shadow": shadow,
