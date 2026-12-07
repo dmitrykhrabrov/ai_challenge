@@ -14,6 +14,8 @@
   h2 { margin: 0 0 6px; font-size: 22px; }
   .lead { color: #52607a; margin: 0 0 18px; font-size: 15px; }
   table { border-collapse: collapse; width: 100%; max-width: 1180px; background: #fff; font-size: 15px; }
+  .qtable { font-size: 12.5px; }
+  .qtable th, .qtable td { padding: 5px 6px; }
   th, td { border: 1px solid #d8deea; padding: 9px 11px; text-align: left; }
   th { background: #e9edf7; font-weight: 600; }
   td.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -114,6 +116,29 @@
     <tr><td>Журнал</td><td>без answer/usage/citations; повторный run_id — ошибка</td></tr>
   </table>
   <p class="lead">Сводка: hybrid_rewrite structural — 7/8, hit@1 6/8, MRR 0,875; fixed — 6/8, 5/8, 0,750. Чистый vector — 6/8 и 6/8.</p>
+</section>
+
+<section id="questions">
+  <h2>Все 10 вопросов: где найден факт</h2>
+  <p class="lead">S — structural, F — fixed. Число — позиция первого найденного факта в top-5; «—» — факта нет; FA — false_accept на контроле; empty — пустая выдача.</p>
+  <table class="qtable">
+    <tr>
+      <th rowspan="2">q</th><th rowspan="2">Вопрос</th>
+      <th colspan="4">S · structural</th><th colspan="4">F · fixed</th>
+    </tr>
+    <tr><th>vector</th><th>filter</th><th>hybrid</th><th>rewrite</th><th>vector</th><th>filter</th><th>hybrid</th><th>rewrite</th></tr>
+    <tr><td>q01</td><td>Тип поля conditionExpression</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="bad">—</td><td class="num">2</td><td class="bad">—</td></tr>
+    <tr><td>q02</td><td>BooleanDataObject.setValue</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td></tr>
+    <tr><td>q03</td><td>Атрибуты process в BPMN</td><td class="num">3</td><td class="num">1</td><td class="num">5</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num">1</td></tr>
+    <tr><td>q04</td><td>Проверка миграции</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td></tr>
+    <tr><td>q05</td><td>Gateway в vacationRequest</td><td class="num">1</td><td class="num">1</td><td class="num">3</td><td class="num">1</td><td class="num">4</td><td class="num">1</td><td class="bad">—</td><td class="num">1</td></tr>
+    <tr><td>q06</td><td>Направление перехода</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td><td class="num">1</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td><td class="num">1</td></tr>
+    <tr><td>q07</td><td>JDBC URL для H2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">2</td><td class="num">1</td><td class="num">1</td><td class="num">1</td></tr>
+    <tr><td>q08</td><td>Сравнение process: docs и BPMN</td><td class="bad">—</td><td class="num">4</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td><td class="bad">—</td></tr>
+    <tr><td>q09</td><td>Kubernetes и Helm</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="good">empty</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="good">empty</td></tr>
+    <tr><td>q10</td><td>Kubernetes Helm</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td><td class="warn">FA</td></tr>
+  </table>
+  <p class="lead">Итого по 8 факт-вопросам: structural — 5/8, 6/8, 6/8, 7/8 по вариантам; fixed — 6/8, 5/8, 5/8, 6/8. q06 закрывает только rewrite; q08 — только vector_filter на structural.</p>
 </section>
 
 <section id="chunking">
