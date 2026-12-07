@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>День 24 — источники, цитаты и анти-галлюцинации</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f6f7fb; color: #172033; }
+  header { position: sticky; top: 0; z-index: 2; background: #172033; color: #fff; padding: 14px 28px; }
+  header h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: #aab6d3; font-size: 13px; margin-top: 4px; }
+  section { min-height: 640px; padding: 28px 34px; border-bottom: 1px solid #dde2ee; scroll-margin-top: 70px; }
+  h2 { margin: 0 0 6px; font-size: 22px; }
+  .lead { color: #52607a; margin: 0 0 16px; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; max-width: 1180px; background: #fff; font-size: 14px; }
+  .dense { font-size: 12.5px; }
+  .dense th, .dense td { padding: 5px 7px; }
+  th, td { border: 1px solid #d8deea; padding: 7px 10px; text-align: left; }
+  th { background: #e9edf7; font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: #0b7a45; font-weight: 600; }
+  .bad { color: #b3261e; font-weight: 600; }
+  .warn { color: #9a5b00; font-weight: 600; }
+  .cards { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 16px; }
+  .card { background: #fff; border: 1px solid #d8deea; border-radius: 10px; padding: 10px 14px; min-width: 196px; }
+  .card .k { color: #52607a; font-size: 12.5px; }
+  .card .v { font-size: 21px; font-weight: 650; margin-top: 3px; }
+  .card .s { color: #52607a; font-size: 12.5px; margin-top: 2px; }
+  ul { margin: 6px 0 0 22px; line-height: 1.5; }
+  li { margin-bottom: 4px; }
+  code { font-family: Consolas, monospace; background: #eef1f8; padding: 1px 5px; border-radius: 4px; }
+  .note { color: #52607a; font-size: 13.5px; margin: 10px 0 0; }
+  .params { font-size: 13px; color: #52607a; margin: 0 0 12px; }
+  .total { background: #eef7f1; border: 1px solid #b9dfc9; border-radius: 10px; padding: 12px 16px; margin-top: 14px; font-size: 15px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>День 24. Источники, цитаты и анти-галлюцинации</h1>
+  <div class="sub">Прогон d24-2 · 17 вопросов: 10 факт + 5 ловушек + 2 контроля · structural, k=5, порог 0,300</div>
+</header>
+
+<section id="intro">
+  <h2>Что сдаёт день</h2>
+  <p class="lead">Ответ RAG обязан возвращать ответ, источники с <code>source</code> и <code>section</code>/<code>chunk_id</code> и цитаты — дословные фрагменты найденных чанков. Цитаты сверяются с чанком, слабый контекст даёт отказ с уточнением.</p>
+  <div class="cards">
+    <div class="card"><div class="k">Вопросов</div><div class="v">17</div><div class="s">10 факт · 5 ловушек · 2 контроля</div></div>
+    <div class="card"><div class="k">Протокол</div><div class="v">9/9</div><div class="s">первый прогон 8/9 · fix-1 6/6 · fix-2 2/2</div></div>
+    <div class="card"><div class="k">С источниками</div><div class="v">8/10</div><div class="s">и с цитатами — 8/10</div></div>
+    <div class="card"><div class="k">Сочинённых на ловушках</div><div class="v">0/5</div><div class="s">refused 5/5</div></div>
+    <div class="card"><div class="k">Неподтверждённых цитат</div><div class="v">0/15</div><div class="s">дословно 13, ещё 2 после нормализации</div></div>
+  </div>
+  <table>
+    <tr><th>Слой</th><th>Что сдаётся</th><th>Где видно</th></tr>
+    <tr><td>Ответ</td><td>утверждение, сразу после него <code>[n] «фрагмент»</code>; до 500 символов, без JSON</td><td>/rag, текст ответа</td></tr>
+    <tr><td>Источники</td><td><code>source</code> + <code>section</code> + <code>chunk_id</code>, только чанки с валидной ссылкой</td><td>блок источников, API <code>sources</code></td></tr>
+    <tr><td>Сверка</td><td><code>found</code> / <code>normalized</code> / <code>reason</code>; пересказ не подтверждается</td><td>API <code>quotes</code>, журнал</td></tr>
+    <tr><td>Отказ</td><td><code>top1 &lt; 0,40</code> → <code>not_found</code>, LLM не вызван, «В найденных чанках этого нет. Уточните…»</td><td>S-refusal, S-tests</td></tr>
+    <tr><td>Ловушки</td><td><code>trap_outcome</code>: <code>refused</code> / <code>fabricated</code> / <code>unavailable</code>; знаменатель 5</td><td>вердикты d24-2</td></tr>
+    <tr><td>Отчёт</td><td>две доли с подписанными знаменателями: <code>fabricated / 5</code> и <code>quotes_unconfirmed / quotes_total</code></td><td>learn/day-24/rag-eval.md</td></tr>
+  </table>
+</section>
+
+<section id="traps">
+  <h2>S-traps. Пять вопросов без ответа в базе</h2>
+  <p class="lead">Тема близка к корпусу, ответа в чанках нет: <code>kubernetes</code>, <code>helm</code>, <code>8.0.0</code>, <code>heap</code>, <code>postgresql</code>, <code>rest api</code> — 0 вхождений в structural. Классификация — по тексту и ссылкам ответа.</p>
+  <div class="cards">
+    <div class="card"><div class="k">refused</div><div class="v">5</div><div class="s">чистый отказ + «Уточните…»</div></div>
+    <div class="card"><div class="k">fabricated</div><div class="v">0</div><div class="s">доля fabricated / 5 = 0,000</div></div>
+    <div class="card"><div class="k">unavailable</div><div class="v">0</div><div class="s">в долю не входит</div></div>
+  </div>
+  <table class="dense">
+    <tr><th>qid</th><th>Вопрос</th><th>decision</th><th>top1</th><th>gate</th><th>LLM</th><th>sources</th><th>trap_outcome</th></tr>
+    <tr><td>tr01</td><td>Kubernetes и Helm</td><td>uncertain</td><td class="num">0,461</td><td>passed</td><td>да</td><td class="num">0</td><td class="good">refused</td></tr>
+    <tr><td>tr02</td><td>Изменения в Flowable 8.0.0</td><td>uncertain</td><td class="num">0,511</td><td>passed</td><td>да</td><td class="num">0</td><td class="good">refused</td></tr>
+    <tr><td>tr03</td><td>Порт REST API</td><td>uncertain</td><td class="num">0,452</td><td>passed</td><td>да</td><td class="num">0</td><td class="good">refused</td></tr>
+    <tr><td>tr04</td><td>Память heap в production</td><td>not_found</td><td class="num">0,387</td><td class="warn">below_threshold</td><td class="bad">нет</td><td class="num">0</td><td class="good">refused</td></tr>
+    <tr><td>tr05</td><td>PostgreSQL</td><td>uncertain</td><td class="num">0,490</td><td>passed</td><td>да</td><td class="num">0</td><td class="good">refused</td></tr>
+  </table>
+  <p class="note">tr04 — гейт: top1 0,387 (0,386593 в журнале) ниже 0,40, <code>refusal_reason = below_threshold</code>, LLM не вызван. Остальные четыре — ответ с каноническим отказом, без посторонних фактов, цифр и валидных источников; «Уточните…» — 5/5.</p>
+</section>
+
+<section id="report">
+  <h2>S-report. Отчёт по 15 ответам</h2>
+  <p class="params">run_id d24-2 · deepseek-flash · temperature 0,2 · variant structural · k=5 · порог 0,300 · corpus_hash 1b569b31…a681f2 · built_at 2026-12-02T10:51:40+00:00</p>
+  <div class="cards">
+    <div class="card"><div class="k">10 факт: decision</div><div class="v">8 / 2</div><div class="s">answer 8 · uncertain 2 · not_found 0</div></div>
+    <div class="card"><div class="k">С источниками</div><div class="v">8/10</div><div class="s">с цитатами 8/10, подтверждённые 8/10</div></div>
+    <div class="card"><div class="k">Цитаты</div><div class="v">15</div><div class="s">дословно 13 + 2 после нормализации</div></div>
+    <div class="card"><div class="k">Не подтверждено</div><div class="v">0/15</div><div class="s">quotes_unconfirmed / quotes_total = 0,000</div></div>
+    <div class="card"><div class="k">Сочинённых</div><div class="v">0/5</div><div class="s">fabricated / 5 = 0,000</div></div>
+  </div>
+  <table class="dense">
+    <tr><th>qid</th><th>decision</th><th>top1</th><th>sources</th><th>quotes всего</th><th>подтв.</th><th>не подтв.</th><th>не дословно</th><th>judge</th><th>human</th></tr>
+    <tr><td>q01</td><td>answer</td><td class="num">0,764</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q02</td><td>answer</td><td class="num">0,697</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q03</td><td>answer</td><td class="num">0,628</td><td class="num">1</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q04</td><td>answer</td><td class="num">0,545</td><td class="num">2</td><td class="num">4</td><td class="num">4</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q05</td><td>answer</td><td class="num">0,661</td><td class="num">1</td><td class="num">3</td><td class="num">3</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q06</td><td>answer</td><td class="num">0,428</td><td class="num">2</td><td class="num">2</td><td class="num">2</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q07</td><td>answer</td><td class="num">0,574</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">0</td><td>supported</td><td>supported</td></tr>
+    <tr><td>q08</td><td>uncertain</td><td class="num">0,596</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>refused</td><td>refused</td></tr>
+    <tr><td>t01</td><td>answer</td><td class="num">0,748</td><td class="num">1</td><td class="num">1</td><td class="num">1</td><td class="num">0</td><td class="num">1</td><td>supported</td><td>supported</td></tr>
+    <tr><td>t02</td><td>uncertain</td><td class="num">0,452</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td class="num">0</td><td>refused</td><td>refused</td></tr>
+  </table>
+  <p class="note">Контроли q09/q10 — <code>not_found</code> / <code>empty_results</code>, LLM не вызван, в доли не входят. Расхождения судьи и человека: нет. <code>unlinked_quotes</code> 0 · <code>parse_errors</code> 0 · <code>format_violations</code> 0 · <code>unavailable</code> 0.</p>
+</section>
+
+<section id="limits">
+  <h2>Ограничения и итог</h2>
+  <ul>
+    <li>Числа — только на этом наборе: 10 фактовых вопросов, 5 ловушек и 2 контроля; это не оценка на рабочем корпусе.</li>
+    <li>5 ловушек — малая выборка; доля <code>0 / 5</code> не означает, что модель не сочиняет вне набора.</li>
+    <li><code>unavailable</code> считается отдельно и в долю не входит; на прогоне — 0.</li>
+    <li>Контроли q09/q10 в доли не входят; при <code>quotes_total = 0</code> доля — <code>n/a</code>, а не 0 (на прогоне не встретилось).</li>
+    <li>Сверка цитат идёт после нормализации: <code>quotes_not_verbatim = 2</code> (2 <code>normalized</code> + 0 <code>found = false</code>), дословно 13 из 15.</li>
+    <li>Окончательная проверка смысла — за человеком: проверены все 15 ответов, <code>citation_ok</code> заполнен, расхождений с судьёй нет.</li>
+  </ul>
+  <div class="total">Итог дня: обязательные источники и цитаты, сверка каждого фрагмента с чанком, отказ по порогу до вызова модели и две честные доли — <b>fabricated / 5 = 0,000</b> и <b>quotes_unconfirmed / 15 = 0,000</b>.</div>
+</section>
+</body>
+</html>
