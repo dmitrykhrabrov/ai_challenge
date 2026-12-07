@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>День 23 — RAG: реранк, лексика, rewrite</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f6f7fb; color: #172033; }
+  header { position: sticky; top: 0; z-index: 2; background: #172033; color: #fff; padding: 14px 28px; }
+  header h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: #aab6d3; font-size: 13px; margin-top: 4px; }
+  section { min-height: 640px; padding: 28px 34px; border-bottom: 1px solid #dde2ee; scroll-margin-top: 70px; }
+  h2 { margin: 0 0 6px; font-size: 22px; }
+  .lead { color: #52607a; margin: 0 0 18px; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; max-width: 1180px; background: #fff; font-size: 15px; }
+  th, td { border: 1px solid #d8deea; padding: 9px 11px; text-align: left; }
+  th { background: #e9edf7; font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: #0b7a45; font-weight: 600; }
+  .bad { color: #b3261e; font-weight: 600; }
+  .warn { color: #9a5b00; font-weight: 600; }
+  .cards { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0 20px; }
+  .card { background: #fff; border: 1px solid #d8deea; border-radius: 10px; padding: 12px 16px; min-width: 210px; }
+  .card .k { color: #52607a; font-size: 13px; }
+  .card .v { font-size: 22px; font-weight: 650; margin-top: 4px; }
+  ul { margin: 8px 0 0 22px; line-height: 1.55; }
+  code { font-family: Consolas, monospace; background: #eef1f8; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>День 23. RAG: реранк, лексика, rewrite</h1>
+  <div class="sub">P1, прогон p1-2 · 10 вопросов + token set · fixed и structural · 104 строки основной матрицы + 26 A/B</div>
+</header>
+
+<section id="intro">
+  <h2>Что проверяли</h2>
+  <p class="lead">Один день, четыре варианта retrieval и две версии индекса дня 21. Сравнение на одинаковом бюджете: 20 кандидатов, 5 в контекст.</p>
+  <div class="cards">
+    <div class="card"><div class="k">Варианты</div><div class="v">4</div><div>vector · vector_filter · hybrid · hybrid_rewrite</div></div>
+    <div class="card"><div class="k">Индексы</div><div class="v">2</div><div>fixed 127 · structural 223 чанка</div></div>
+    <div class="card"><div class="k">Матрица</div><div class="v">104 + 26</div><div>13 вопросов × 4 × 2, плюс A/B rewrite</div></div>
+    <div class="card"><div class="k">Протокол</div><div class="v">12/12</div><div>fix-1: 8/8, non-live 359 passed</div></div>
+  </div>
+  <table>
+    <tr><th>Слой</th><th>Что добавлено</th><th>Где проверено</th></tr>
+    <tr><td>Второй этап</td><td>cross-encoder mmarco, порог 0,5 и sensitivity 0,3/0,7</td><td>vector_filter</td></tr>
+    <tr><td>Лексика</td><td>FTS5/BM25 по чанкам, отдельная таблица на версию, RRF</td><td>hybrid</td></tr>
+    <tr><td>Rewrite</td><td>DeepSeek, 1–3 английских запроса, валидация токенов</td><td>hybrid_rewrite, A/B</td></tr>
+    <tr><td>Сравнение</td><td>recall, hit@1, MRR, мусор, дубли, контекст, latency</td><td>10 вопросов + t01–t03</td></tr>
+  </table>
+</section>
+
+<section id="rerank">
+  <h2>S-rerank. Что дал второй этап</h2>
+  <p class="lead">vector против vector_filter, 8 факт-вопросов. Один бюджет 20 → 5, один индекс. Реранк добавляет cross-encoder и порог.</p>
+  <table>
+    <tr><th>Индекс</th><th>Вариант</th><th>recall@5</th><th>hit@1</th><th>MRR</th><th>мусор</th><th>ctx, символов</th><th>медиана</th></tr>
+    <tr><td>fixed</td><td>vector</td><td class="num">6/8</td><td class="num">2/8</td><td class="num">0,594</td><td class="num">32</td><td class="num">26 758</td><td class="num">612 мс</td></tr>
+    <tr><td>fixed</td><td>vector_filter</td><td class="num">5/8</td><td class="num">4/8</td><td class="num">0,688</td><td class="num">28</td><td class="num">22 816</td><td class="num">3 072 мс</td></tr>
+    <tr><td>structural</td><td>vector</td><td class="num">6/8</td><td class="num">5/8</td><td class="num">0,792</td><td class="num">32</td><td class="num">14 754</td><td class="num">621 мс</td></tr>
+    <tr><td>structural</td><td>vector_filter</td><td class="num">7/8</td><td class="num">5/8</td><td class="num">0,719</td><td class="num">28</td><td class="num">12 489</td><td class="num">2 947 мс</td></tr>
+  </table>
+  <ul>
+    <li>В сумме по двум индексам recall не вырос: <b>12/16 → 12/16</b>. На structural +1 (q08), на fixed −1 (q01).</li>
+    <li>hit@1: 7/16 → 9/16. Мусор: 64 → 56. Контекст: −15%. Медиана: ×4–5.</li>
+    <li>MRR structural упал: q08 vector находил один факт на rank 1, vector_filter — оба на rank 4.</li>
+    <li>Контроли q09/q10 остаются false_accept: rerank-score 0,70–0,99. Порог не решает «ответа нет».</li>
+  </ul>
+</section>
+
+<section id="lexical">
+  <h2>S-lexical. FTS5 и точные токены</h2>
+  <p class="lead">Лексика ищет по точным токенам; слияние с dense — по RRF, не по сумме score. Token set: t01 функция, t02 исключение, t03 версия.</p>
+  <table>
+    <tr><th>Вопрос</th><th>vector structural</th><th>hybrid structural</th><th>Что видно</th></tr>
+    <tr><td>t01 · getConditionExpression</td><td>2/3, rank 2</td><td class="good">3/3, rank 1</td><td>лексика поднимает точный метод</td></tr>
+    <tr><td>t02 · FlowableException</td><td class="bad">0/3</td><td class="good">3/3, rank 1</td><td>dense промах, лексика находит</td></tr>
+    <tr><td>t03 · version 17</td><td>3/3</td><td>3/3</td><td>оба находят</td></tr>
+  </table>
+  <ul>
+    <li>FTS5: <code>fixed</code> 127 чанков, <code>structural</code> 223; <code>unicode61 + tokenchars '_.'</code>.</li>
+    <li>Hybrid: 10 dense + 10 lexical, RRF 60, веса 1,0.</li>
+    <li>Итог token set: recall 4/6 → 4/6, hit@1 2/6 → 3/6, мусор 26 → 14.</li>
+  </ul>
+</section>
+
+<section id="rewrite">
+  <h2>S-rewrite. A/B исходный и переписанный</h2>
+  <p class="lead">Один rewrite на вопрос, три английские формулировки, валидация токенов; pipeline, бюджет, порог и реранкер одинаковые.</p>
+  <table>
+    <tr><th>Вопрос q06</th><th>Запрос</th><th>Результат</th></tr>
+    <tr><td>off</td><td>исходный русский</td><td class="bad">0 результатов, rerank_query_source=original</td></tr>
+    <tr><td>on</td><td>sequence flow / direction / process elements</td><td class="good">5 результатов, q06-чанк rank 1</td></tr>
+  </table>
+  <ul>
+    <li>rewrite-лог: 13 строк, медиана 1 255 мс, max 2 051 мс; отклонено 0, forced-токенов 0.</li>
+    <li>A/B: 26 строк, тот же индекс, бюджет и порог.</li>
+    <li>Rewrite не заменяет retrieval: он меняет запрос, а не индекс.</li>
+  </ul>
+</section>
+
+<section id="matrix">
+  <h2>S-matrix. 10 × 4 × 2 и token set</h2>
+  <p class="lead">Основная матрица — 104 строки: 80 по q01–q10 и 24 по t01–t03. Отдельно 26 строк A/B rewrite.</p>
+  <table>
+    <tr><th>Параметр</th><th>Значение</th></tr>
+    <tr><td>Строки</td><td>104 основных + 26 A/B</td></tr>
+    <tr><td>Варианты × индексы</td><td>4 × 2 × 13 вопросов</td></tr>
+    <tr><td>Реренк-строки</td><td>52; пар: 520 vector_filter + 416 hybrid_rewrite (дедуп RRF)</td></tr>
+    <tr><td>Бюджет</td><td>k_before 20, k_after 5; 20 dense или 10 + 10</td></tr>
+    <tr><td>Порог</td><td>0,5; sensitivity 0,3 / 0,5 / 0,7 по кэшу</td></tr>
+    <tr><td>Журнал</td><td>без answer/usage/citations; повторный run_id — ошибка</td></tr>
+  </table>
+  <p class="lead">Сводка: hybrid_rewrite structural — 7/8, hit@1 6/8, MRR 0,875; fixed — 6/8, 5/8, 0,750. Чистый vector — 6/8 и 6/8.</p>
+</section>
+
+<section id="chunking">
+  <h2>S-chunking. fixed против structural</h2>
+  <p class="lead">Равный бюджет 3 000 символов; победитель — только если не хуже recall и не больше мусора.</p>
+  <table>
+    <tr><th>Вариант</th><th>fixed recall</th><th>structural recall</th><th>fixed мусор</th><th>structural мусор</th><th>класс</th></tr>
+    <tr><td>vector</td><td class="num">6/8</td><td class="num">6/8</td><td class="num">0,778</td><td class="num">0,904</td><td>fixed</td></tr>
+    <tr><td>vector_filter</td><td class="num">5/8</td><td class="num">8/8</td><td class="num">0,837</td><td class="num">0,891</td><td>mixed</td></tr>
+    <tr><td>hybrid</td><td class="num">5/8</td><td class="num">6/8</td><td class="num">0,811</td><td class="num">0,901</td><td>mixed</td></tr>
+    <tr><td>hybrid_rewrite</td><td class="num">6/8</td><td class="num">7/8</td><td class="num">0,800</td><td class="num">0,895</td><td>mixed</td></tr>
+  </table>
+  <ul>
+    <li><b>Безусловного победителя нет</b>: fixed выигрывает только на vector, остальные — mixed.</li>
+    <li>С реранком structural лучше по recall, но платит мусором; это не победа «за счёт длины чанков».</li>
+    <li>Сравнение — на одном наборе, одном бюджете, одном эмбеддере.</li>
+  </ul>
+</section>
+
+<section id="outro">
+  <h2>Итог</h2>
+  <ul>
+    <li>Реранк сам по себе не дал прироста recall в сумме: +1 structural, −1 fixed; hit@1 +2; MRR почти без изменений.</li>
+    <li>Лексика закрывает точные токены: t02 vector 0/3, hybrid 3/3.</li>
+    <li>Rewrite чинит q06: 0 → 5 результатов, чанк rank 1.</li>
+    <li>Лучший вариант — hybrid_rewrite: structural 7/8, hit@1 6/8, MRR 0,875.</li>
+    <li>Контроли q09/q10 остаются false_accept даже с реранком: нужен answer eval и политика not_found.</li>
+  </ul>
+  <p class="lead">Вывод только «на этом наборе»: 10 вопросов — 10 п.п.; 12/12 протокола не означает качества на рабочем корпусе.</p>
+</section>
+</body>
+</html>

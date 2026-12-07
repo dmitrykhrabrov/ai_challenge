@@ -1,5 +1,5 @@
 {
-  "title": "День 23 — реранкинг, лексика и rewrite: 12 сценариев P1, повторный прогон fix-1",
+  "title": "День 23 — RAG: реранк, лексика, rewrite и сравнение на 10 вопросах",
   "base_url": "http://127.0.0.1:8000/rag",
   "viewport": {
     "width": 1280,
@@ -9,63 +9,84 @@
   "voice_rate": "-5%",
   "browser_channel": "msedge",
   "checklist": [
-    "S-rerank: q06 и q01 на structural, пул 20 → top-5, порог 0,3/0,5/0,7, mmarco 384/20/8 CPU",
-    "S-lexical: FTS5 fixed 127 / structural 223, hybrid 10+10, RRF, t01–t03",
-    "S-rewrite: A/B original/rewritten на q06, один rewrite на вопрос",
-    "S-matrix: p1-2 — 104 строки, 4 варианта × 2 индекса × 13 вопросов, 52 rerank-строки",
-    "S-chunking: fixed против structural при k=5 и на равном бюджете 3 000 символов",
-    "S-endtoend: q01 через страницу RAG, default structural; hybrid_rewrite по API"
+    "S-rerank: vector против vector_filter, q06 и q01, порог 0,3/0,5/0,7",
+    "S-lexical: FTS5, token set, t02 vector 0/3 против hybrid 3/3",
+    "S-rewrite: A/B q06, 0 против 5 результатов",
+    "S-matrix: 104 + 26 строк, 4 варианта × 2 индекса",
+    "S-chunking: fixed против structural при 3 000 символов",
+    "S-endtoend: q01 через /rag, default structural"
   ],
-  "notes": "Запись по протоколу day-23 (P1), 6 сценариев с ролик: да: S-rerank, S-lexical, S-rewrite, S-matrix, S-chunking, S-endtoend. Сценарии терминальные, чат-реплик в них нет; на экране — страница /rag, озвучка называет факты протокола. Единственный prompt — q01 дословно из token set/ТЗ, это живой кадр S-endtoend (default structural); hybrid_rewrite проверен по API и назван в озвучке. uvicorn запущен с обычным окружением, ключ из .env не печатается. Модель mmarco — data/day23/hf-cache. Код, сценарии, protocol.md и ТЗ не правились.",
+  "notes": "Экран показывает сводку результатов и живой кадр /rag; озвучка Svetlana, Edge TTS. Терминальные сценарии представлены таблицами отчёта, а не пустой страницей.",
   "steps": [
     {
       "id": "s23_intro",
-      "action": "narrate",
-      "hold_s": 16,
+      "action": "goto",
+      "url": "video/day23_dashboard.html",
+      "hold_s": 24,
       "narration": "День двадцать третий. К векторному поиску добавлены второй этап — cross-encoder и порог, лексический канал FTS5 с объединением через RRF, переформулировка запроса и матрица на сто четыре строки по двум версиям индекса. Протокол пройден: двенадцать из двенадцати, повторный прогон fix-1 — восемь из восьми."
     },
     {
       "id": "s23_rerank",
-      "action": "narrate",
-      "hold_s": 40,
+      "action": "scroll",
+      "selector": "#rerank",
+      "hold_s": 45,
       "narration": "S-rerank. Вопросы q06 и лёгкий q01 на structural. Пул двадцать кандидатов, после порога — пять. Модель mmarco, max_length триста восемьдесят четыре, batch двадцать, восемь потоков CPU. На q01 ожидаемый чанк Sequence Flow condition Expression на втором месте, rerank score ноль девятьсот пятьдесят один, порог пройден. На q06 при порогах ноль три, ноль пять и ноль семь отсекается разное число кандидатов — тринадцать, один и четырнадцать, и top-5 меняется. Forward от полутора до двух с половиной секунд, загрузка модели девять и две десятых секунды отдельно."
     },
     {
       "id": "s23_lexical",
-      "action": "narrate",
-      "hold_s": 36,
+      "action": "scroll",
+      "selector": "#lexical",
+      "hold_s": 37,
       "narration": "S-lexical. Полнотекстовый индекс FTS5: fixed сто двадцать семь чанков, structural двести двадцать три; токенизатор unicode шестьдесят один, подчёркивание и точка — часть токена. Hybrid берёт десять dense и десять lexical, слияние идёт по RRF, а не по сумме score. На t02 вектор не находит Flowable Exception в top-5, а hybrid ставит его на первое место. На t01 и t03 факт есть у обоих. chunk id и section совпадают с token set."
     },
     {
       "id": "s23_rewrite",
-      "action": "narrate",
-      "hold_s": 36,
+      "action": "scroll",
+      "selector": "#rewrite",
+      "hold_s": 31,
       "narration": "S-rewrite. Без rewrite исходный русский запрос даёт ноль результатов, rerank query source — original. С rewrite модель возвращает три английские формулировки, валидация true, пять результатов, ожидаемый чанк q06 на первом месте. Один rewrite на вопрос, rewrite-лог тринадцать строк, отклонённых нет. A/B на одинаковом индексе, бюджете и пороге: ноль против пяти."
     },
     {
       "id": "s23_matrix",
-      "action": "narrate",
-      "hold_s": 38,
+      "action": "scroll",
+      "selector": "#matrix",
+      "hold_s": 32,
       "narration": "S-matrix. Прогон p1-2: сто четыре строки — восемьдесят основных и двадцать четыре token, четыре варианта на два индекса по тринадцать вопросов. Пятьдесят две rerank-строки, у всех порог ноль пять, k before двадцать, k after пять. Квоты: пятьдесят два по двадцать dense и пятьдесят два по десять плюс десять. fixed и structural не смешаны, в журнале нет answer и usage, повторный run id завершается ошибкой."
     },
     {
       "id": "s23_chunking",
-      "action": "narrate",
-      "hold_s": 36,
+      "action": "scroll",
+      "selector": "#chunking",
+      "hold_s": 29,
       "narration": "S-chunking. Раздел седьмой отчёта: recall и мусор при k равно пяти и на равном бюджете три тысячи символов. Вывод — безусловного победителя нет: fixed доминирует только на vector, а на vector filter, hybrid и hybrid rewrite — mixed, ни один индекс не лучше по обоим показателям. Это согласовано с таблицей. Structural по-прежнему лучше по hit at one и MRR с дня двадцать второго."
+    },
+    {
+      "id": "s23_endtoend_goto",
+      "action": "goto",
+      "url": "http://127.0.0.1:8000/rag",
+      "hold_s": 1
     },
     {
       "id": "s23_endtoend",
       "action": "prompt",
       "timeout_s": 240,
+      "hold_before_s": 11.5,
+      "hold_after_s": 30.5,
       "narration_before": "S-endtoend. Живой кадр: вопрос q01 через страницу RAG, режим по умолчанию — structural, это baseline дня двадцать второго.",
       "narration_after": "Decision answer, источники есть, top1 ноль семьсот семьдесят шесть тысячных. В API с hybrid rewrite: k before двадцать, k after пять, порог ноль пять, rerank gate пройден, лучший score ноль девятьсот девяносто один, пять источников, per channel: dense десять, lexical десять, rerank шестнадцать. score — это cosine, rrf score и rerank score лежат отдельными полями и не подменяют друг друга.",
       "text": "Какой тип у поля conditionExpression в классе SequenceFlow?"
     },
     {
+      "id": "s23_outro_page",
+      "action": "goto",
+      "url": "video/day23_dashboard.html",
+      "hold_s": 0.5
+    },
+    {
       "id": "s23_outro",
-      "action": "narrate",
-      "hold_s": 12,
+      "action": "scroll",
+      "selector": "#outro",
+      "hold_s": 15,
       "narration": "Итог дня: второй этап с порогом, лексика с RRF, rewrite с A/B, матрица на двух индексах и отчёт, где вывод сделан по правилу, а не под результат. Ролик для открытого репозитория."
     }
   ]

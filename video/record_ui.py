@@ -270,6 +270,35 @@ def _record_into(script_path: Path, run_dir: Path) -> Path:
                 time.sleep(hold)
                 mark(step, "end")
 
+            elif action == "goto":
+                mark(step, "before", before)
+                url = str(step.get("url") or "").strip()
+                if not url:
+                    raise SystemExit("goto: не задан url")
+                if not url.startswith(("http://", "https://", "file:")):
+                    url = Path(url).resolve().as_uri()
+                page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+                page.wait_for_timeout(400)
+                hold = max(float(step.get("hold_s") or 1), _est_speech_s(before) + 0.3)
+                time.sleep(hold)
+                mark(step, "end")
+
+            elif action == "scroll":
+                mark(step, "before", before)
+                selector = str(step.get("selector") or "").strip()
+                if selector:
+                    page.locator(selector).scroll_into_view_if_needed(timeout=10_000)
+                else:
+                    y = step.get("y")
+                    if y is None:
+                        page.evaluate("() => window.scrollTo(0, document.body.scrollHeight)")
+                    else:
+                        page.evaluate("(y) => window.scrollTo(0, y)", float(y))
+                page.wait_for_timeout(400)
+                hold = max(float(step.get("hold_s") or 1), _est_speech_s(before) + 0.3)
+                time.sleep(hold)
+                mark(step, "end")
+
             elif action == "reset_session":
                 mark(step, "before", before)
                 page.once("dialog", lambda dialog: dialog.accept())

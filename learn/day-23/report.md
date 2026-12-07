@@ -6,4 +6,4 @@
 
 Прогон: `p1-2` — 104 строки основной матрицы (80 main + 24 token), 26 строк A/B, 13 строк rewrite-лога, 52 rerank-строки; отчёт `learn/day-23/rag-eval.md`. Повторный прогон fix-1 — 8 из 8 (S-rerank, S-rewrite, S-chunking, S-report, S-matrix, S-endtoend, S-reranker-unavailable, S-tests), остальные 4 сценария без изменений; итог 12 из 12.
 
-Ролик: `data/video/day23_20261206_001214` (final.mp4, 4:43, 1280×720, VP9/AAC).
+Ролик: `data/video/day23_20261207_085726` (final.mp4, 4:30, 1280×720, VP9/AAC, озвучка ru-RU-SvetlanaNeural).
