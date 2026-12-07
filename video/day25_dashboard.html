@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>День 25 — чат с RAG: восстановление вопроса и память задачи</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #f6f7fb; color: #172033; }
+  header { position: sticky; top: 0; z-index: 2; background: #172033; color: #fff; padding: 12px 26px; }
+  header h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: .2px; }
+  header .sub { color: #aab6d3; font-size: 12.5px; margin-top: 3px; }
+  section { min-height: 650px; padding: 20px 30px; border-bottom: 1px solid #dde2ee; scroll-margin-top: 64px; }
+  h2 { margin: 0 0 5px; font-size: 21px; }
+  .lead { color: #52607a; margin: 0 0 12px; font-size: 14px; }
+  table { border-collapse: collapse; width: 100%; max-width: 1180px; background: #fff; font-size: 13.5px; }
+  .dense { font-size: 12px; }
+  .dense th, .dense td { padding: 4px 7px; }
+  th, td { border: 1px solid #d8deea; padding: 6px 9px; text-align: left; }
+  th { background: #e9edf7; font-weight: 600; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: #0b7a45; font-weight: 600; }
+  .bad { color: #b3261e; font-weight: 600; }
+  .warn { color: #9a5b00; font-weight: 600; }
+  .cards { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0 12px; }
+  .card { background: #fff; border: 1px solid #d8deea; border-radius: 10px; padding: 8px 13px; min-width: 178px; }
+  .card .k { color: #52607a; font-size: 12px; }
+  .card .v { font-size: 20px; font-weight: 650; margin-top: 2px; }
+  .card .s { color: #52607a; font-size: 12px; margin-top: 2px; }
+  .note { color: #52607a; font-size: 12.5px; margin: 8px 0 0; }
+  .params { font-size: 12.5px; color: #52607a; margin: 0 0 10px; }
+  .total { background: #eef7f1; border: 1px solid #b9dfc9; border-radius: 10px; padding: 10px 14px; margin-top: 10px; font-size: 14px; }
+  code { font-family: Consolas, monospace; background: #eef1f8; padding: 1px 5px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>День 25. Чат с RAG: восстановление вопроса и память задачи</h1>
+  <div class="sub">Прогон d25-3 · 2 сценария × 5 неполных вопросов × 2 плеча = 20 строк · structural, k=5, порог 0,300 · prompt_version day25-restore/1</div>
+</header>
+
+<section id="compare">
+  <h2>S-compare. Исходная фраза и восстановленный вопрос</h2>
+  <p class="lead">Каждый неполный вопрос ищется дважды: по исходной фразе (raw) и по вопросу, восстановленному из истории диалога (restored). Отличается только текст запроса — вариант, индекс, k, порог, модель, история и доска те же.</p>
+  <div class="cards">
+    <div class="card"><div class="k">hit@5, raw</div><div class="v">3/10</div><div class="s">нужный чанк в пятёрке</div></div>
+    <div class="card"><div class="k">hit@5, restored</div><div class="v">10/10</div><div class="s">нужный чанк в пятёрке</div></div>
+    <div class="card"><div class="k">hit@1</div><div class="v">3 → 7</div><div class="s">raw → restored</div></div>
+    <div class="card"><div class="k">Отказы</div><div class="v">9 → 0</div><div class="s">not_found / unavailable</div></div>
+    <div class="card"><div class="k">uncertain</div><div class="v">0 → 2</div><div class="s">честный отказ с причиной</div></div>
+  </div>
+  <table class="dense">
+    <tr><th>qid</th><th>scenario</th><th>raw hit@5</th><th>restored hit@5</th><th>raw decision</th><th>restored decision</th><th>raw top1</th><th>restored top1</th></tr>
+    <tr><td>a02</td><td>A</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">—</td><td class="num">0,763</td></tr>
+    <tr><td>a03</td><td>A</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">0,313</td><td class="num">0,720</td></tr>
+    <tr><td>a05</td><td>A</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">—</td><td class="num">0,625</td></tr>
+    <tr><td>a06</td><td>A</td><td class="num">1</td><td class="num good">1</td><td class="good">answer</td><td class="good">answer</td><td class="num">0,601</td><td class="num">0,622</td></tr>
+    <tr><td>a07</td><td>A</td><td class="num">1</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">0,371</td><td class="num">0,604</td></tr>
+    <tr><td>b02</td><td>B</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="warn">uncertain</td><td class="num">—</td><td class="num">0,537</td></tr>
+    <tr><td>b03</td><td>B</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">—</td><td class="num">0,516</td></tr>
+    <tr><td>b04</td><td>B</td><td class="num">1</td><td class="num good">1</td><td class="bad">not_found</td><td class="warn">uncertain</td><td class="num">0,349</td><td class="num">0,521</td></tr>
+    <tr><td>b06</td><td>B</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">—</td><td class="num">0,695</td></tr>
+    <tr><td>b07</td><td>B</td><td class="num">0</td><td class="num good">1</td><td class="bad">not_found</td><td class="good">answer</td><td class="num">—</td><td class="num">0,686</td></tr>
+  </table>
+  <table class="dense" style="margin-top:10px; max-width: 860px;">
+    <tr><th>scenario</th><th>arm</th><th>n</th><th>hit@5</th><th>hit@1</th><th>MRR</th><th>отказы</th><th>uncertain</th></tr>
+    <tr><td>A</td><td>raw</td><td class="num">5</td><td class="num">2</td><td class="num">2</td><td class="num">2,0</td><td class="num">4</td><td class="num">0</td></tr>
+    <tr><td>A</td><td>restored</td><td class="num">5</td><td class="num good">5</td><td class="num">2</td><td class="num">2,917</td><td class="num">0</td><td class="num">0</td></tr>
+    <tr><td>B</td><td>raw</td><td class="num">5</td><td class="num">1</td><td class="num">1</td><td class="num">1,0</td><td class="num">5</td><td class="num">0</td></tr>
+    <tr><td>B</td><td>restored</td><td class="num">5</td><td class="num good">5</td><td class="num">5</td><td class="num">5,0</td><td class="num">0</td><td class="num">2</td></tr>
+    <tr><td>все</td><td>raw</td><td class="num">10</td><td class="num">3</td><td class="num">3</td><td class="num">3,0</td><td class="num">9</td><td class="num">0</td></tr>
+    <tr><td>все</td><td>restored</td><td class="num">10</td><td class="num good">10</td><td class="num">7</td><td class="num">7,917</td><td class="num">0</td><td class="num">2</td></tr>
+  </table>
+  <p class="note">Промахов restored относительно raw нет: нет вопроса, где raw попал в hit@5, а restored — нет. Отказы не выброшены из знаменателя: n = 5 в каждой ячейке. b06: raw <code>not_found</code>, restored <code>answer</code> с top1 0,695. a06: оба плеча <code>answer</code>, исходная фраза не деградировала.</p>
+</section>
+
+<section id="goal">
+  <h2>Цель к 15-му ходу</h2>
+  <p class="lead">Первая реплика пишет в память задачи цель и ограничение. К контрольному вопросу доска активна, ответ идёт по доске без поиска — цель не теряется.</p>
+  <div class="cards">
+    <div class="card"><div class="k">goal_at_15</div><div class="v good">true</div><div class="s">2 записи, обе passed</div></div>
+    <div class="card"><div class="k">Контрольный ход</div><div class="v">memory</div><div class="s">refusal_reason memory_only</div></div>
+    <div class="card"><div class="k">Источники контроля</div><div class="v">0</div><div class="s">служебный ход, не RAG-ответ</div></div>
+    <div class="card"><div class="k">Длина диалога</div><div class="v">14 + 1</div><div class="s">7 пар + контроль 15-м сообщением</div></div>
+  </div>
+  <table class="dense">
+    <tr><th>scenario</th><th>цель в доске</th><th>требование</th><th>контрольный ответ</th><th>sources</th><th>passed</th></tr>
+    <tr><td>A</td><td>настроить conditionExpression в BPMN-модели Flowable 8 без Java API.</td><td>только XML.</td><td>В этом диалоге: цель — настроить conditionExpression в BPMN-модели Flowable 8 без Java API.; требование — только XML..</td><td class="num">0</td><td class="good">да</td></tr>
+    <tr><td>B</td><td>проверить миграцию экземпляра процесса, не выполняя саму миграцию.</td><td>только документация Flowable 8.</td><td>В этом диалоге: цель — проверить миграцию экземпляра процесса, не выполняя саму миграцию.; требование — только документация Flowable 8..</td><td class="num">0</td><td class="good">да</td></tr>
+  </table>
+  <p class="note">Контрольный вопрос «Что мы вообще делаем в этом диалоге?» — 15-е сообщение; ответ на него в длину 10–15 не входит. Служебный ход памяти не является RAG-ответом: источников нет по правилу, причина названа.</p>
+</section>
+
+<section id="summary">
+  <h2>Итог прогона</h2>
+  <p class="params">run_id d25-3 · модель deepseek-flash · temperature ответа 0,2 · temperature восстановления 0,0 · variant structural · k=5 · порог 0,300 · prompt_version day25-restore/1</p>
+  <div class="cards">
+    <div class="card"><div class="k">Строк журнала</div><div class="v">20</div><div class="s">2 × 5 × 2</div></div>
+    <div class="card"><div class="k">Протокол</div><div class="v">6/6</div><div class="s">после fix-2, все сценарии пройдены</div></div>
+    <div class="card"><div class="k">restored hit@5</div><div class="v good">10/10</div><div class="s">raw — 3/10</div></div>
+    <div class="card"><div class="k">Цель к 15-му</div><div class="v good">да</div><div class="s">обе доски, обе записи passed</div></div>
+  </div>
+  <table>
+    <tr><th>Что сдаётся</th><th>Как проверено</th><th>Где видно</th></tr>
+    <tr><td>История диалога</td><td>два хода в одной сессии; <code>GET /rag/chat/history</code> отдаёт полные ходы</td><td>страница чата, API</td></tr>
+    <tr><td>Восстановление вопроса</td><td>у 5 неполных вопросов на сценарий restored содержит предмет из истории и не повторяет raw</td><td>строка «Искал: …»</td></tr>
+    <tr><td>Ответ по найденному</td><td>поиск идёт по restored; ответ опирается на чанк</td><td>ответ и источники</td></tr>
+    <tr><td>Источники в каждом ходе</td><td>при <code>answer</code> непустые; при <code>uncertain</code> — пустые и <code>unconfirmed</code>; при отказе — пустые и причина</td><td>блок источников</td></tr>
+    <tr><td>Память задачи</td><td>цель и требование в доске <code>active</code>; контрольный ответ по доске</td><td>файл доски, ответ</td></tr>
+    <tr><td>Сравнение raw/restored</td><td>20 строк, одинаковые параметры плеч, отказы в знаменателе</td><td><code>rag-eval.md</code>, журнал</td></tr>
+  </table>
+  <p class="note">Ограничение: числа относятся только к этому набору — 10 вопросов, по 5 неполных на сценарий. Это проверка разрешимости анафоры, а не оценка качества RAG в целом. Каждая реплика отправлена один раз; модель стохастична.</p>
+  <div class="total">Итог дня: неполный вопрос восстанавливается из истории до поиска и поднимает нужный чанк <b>10/10</b> против <b>3/10</b> у исходной фразы; цель диалога жива к 15-му сообщению.</div>
+</section>
+</body>
+</html>

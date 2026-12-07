@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Agent — чат с RAG (day 25)</title>
+  <style>
+    :root {
+      --bg: #f4f4f1; --fg: #1a1a1a; --muted: #6b6b6b; --border: #c8c8c4;
+      --panel: #ebebe6; --you: #1d4ed8; --you-bg: #eef4ff;
+      --ai: #15803d; --ai-bg: #eefaf1; --err: #b91c1c; --err-bg: #fef2f2;
+      --input-bg: #fff;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; min-height: 100%; background: var(--bg); color: var(--fg);
+      font: 13px/1.45 ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    }
+    .page { display: flex; flex-direction: column; min-height: 100vh; max-width: 980px; margin: 0 auto; }
+    .head {
+      display: flex; align-items: center; gap: 10px; padding: 12px 14px;
+      border-bottom: 1px solid var(--border); background: var(--panel);
+    }
+    .head h1 { font-size: 14px; margin: 0; flex: 1; }
+    .head .sid { color: var(--muted); font-size: 11px; }
+    button {
+      background: #fff; color: var(--fg); border: 1px solid var(--border);
+      padding: 6px 10px; font: inherit; cursor: pointer;
+    }
+    button:hover { border-color: #888; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #log { flex: 1; padding: 12px 14px; overflow: auto; }
+    .turn { margin: 0 0 12px; }
+    .block {
+      border: 1px solid var(--border); padding: 8px 10px; margin: 0 0 6px;
+      background: #fff; white-space: pre-wrap; word-break: break-word;
+    }
+    .block.you { border-color: var(--you); background: var(--you-bg); }
+    .block.ai { border-color: var(--ai); background: var(--ai-bg); }
+    .block.err { border-color: var(--err); background: var(--err-bg); color: #7f1d1d; }
+    .label { font-weight: 700; margin-bottom: 4px; }
+    .block.you .label { color: var(--you); }
+    .block.ai .label { color: var(--ai); }
+    .meta { color: var(--muted); font-size: 11px; margin: 2px 0 4px; }
+    .searched { font-weight: 700; margin: 4px 0; }
+    .sources { border-top: 1px dashed var(--border); margin-top: 6px; padding-top: 6px; }
+    .source { padding: 3px 0; word-break: break-word; }
+    .source .src-head { font-weight: 700; }
+    .source .src-meta { color: var(--muted); font-size: 11px; }
+    .empty { color: var(--muted); }
+    .composer {
+      display: flex; gap: 8px; padding: 10px 12px;
+      border-top: 1px solid var(--border); background: var(--panel);
+    }
+    #prompt {
+      flex: 1; height: 76px; resize: vertical; background: var(--input-bg);
+      color: var(--fg); border: 1px solid var(--border); padding: 8px; font: inherit;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="head">
+      <h1>Чат с RAG: история, поиск и источники</h1>
+      <span class="sid" id="sid"></span>
+      <button id="newChat" type="button">Новый чат</button>
+    </header>
+    <main id="log"></main>
+    <div class="composer">
+      <textarea id="prompt" placeholder="Реплика… (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+      <button id="send" type="button">Send</button>
+    </div>
+  </div>
+  <script>
+    const logEl = document.getElementById("log");
+    const promptEl = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send");
+    const newChatBtn = document.getElementById("newChat");
+    const sidEl = document.getElementById("sid");
+    let sessionId = "";
+
+    function newId() {
+      const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
+      return "chat-rag-" + stamp + "-" + Math.random().toString(16).slice(2, 8);
+    }
+    function fmt(value) {
+      return value === null || value === undefined ? "—" : String(value);
+    }
+    function el(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function sourcesNode(turn) {
+      const box = el("div", "sources");
+      const sources = turn.sources || [];
+      if (!sources.length) {
+        const reason = turn.refusal_reason ? " (" + turn.refusal_reason + ")" : "";
+        box.appendChild(el("div", "empty", "источников нет: ответ не подтверждён" + reason));
+        return box;
+      }
+      for (const item of sources) {
+        const row = el("div", "source");
+        row.appendChild(el("div", "src-head", "[" + item.n + "] " + (item.source || "")));
+        row.appendChild(el(
+          "div", "src-meta",
+          "section: " + fmt(item.section) + " · chunk_id: " + fmt(item.chunk_id) +
+          " · score: " + fmt(item.score)
+        ));
+        box.appendChild(row);
+      }
+      return box;
+    }
+    function turnNode(turn) {
+      const wrap = el("div", "turn");
+      const user = el("div", "block you");
+      user.appendChild(el("div", "label", "Вы"));
+      user.appendChild(el("div", "", turn.user));
+      wrap.appendChild(user);
+
+      const ai = el("div", "block ai");
+      ai.appendChild(el("div", "label", "AI"));
+      ai.appendChild(el(
+        "div", "meta",
+        "ход " + fmt(turn.turn) + " · " + fmt(turn.turn_kind) +
+        " · decision: " + fmt(turn.decision)
+      ));
+      ai.appendChild(el("div", "searched", "Искал: " + (turn.restored_question || "—")));
+      ai.appendChild(el("div", "", turn.assistant || ""));
+      ai.appendChild(sourcesNode(turn));
+      wrap.appendChild(ai);
+      return wrap;
+    }
+    function errorNode(text) {
+      const box = el("div", "block err");
+      box.appendChild(el("div", "label", "error"));
+      box.appendChild(el("div", "", String(text)));
+      return box;
+    }
+    async function loadHistory() {
+      logEl.innerHTML = "";
+      sidEl.textContent = sessionId;
+      try {
+        const response = await fetch(
+          "/rag/chat/history?session_id=" + encodeURIComponent(sessionId)
+        );
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data));
+        }
+        for (const turn of data.turns || []) logEl.appendChild(turnNode(turn));
+        if (!(data.turns || []).length) {
+          logEl.appendChild(el("div", "empty", "История пуста. Задайте первый вопрос."));
+        }
+      } catch (err) {
+        logEl.appendChild(errorNode(err && err.message ? err.message : err));
+      }
+    }
+    async function send() {
+      const prompt = (promptEl.value || "").trim();
+      if (!prompt) return;
+      sendBtn.disabled = true;
+      try {
+        const response = await fetch("/rag/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, prompt: prompt }),
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data));
+        }
+        sessionId = data.session_id || sessionId;
+        sidEl.textContent = sessionId;
+        const current = document.querySelectorAll(".turn");
+        if (!current.length) logEl.innerHTML = "";
+        logEl.appendChild(turnNode({
+          turn: data.turn,
+          turn_kind: data.turn_kind,
+          decision: data.decision,
+          restored_question: data.restored_question,
+          assistant: data.answer,
+          sources: data.sources,
+          refusal_reason: data.refusal_reason,
+          user: prompt,
+        }));
+        promptEl.value = "";
+      } catch (err) {
+        logEl.appendChild(errorNode(err && err.message ? err.message : err));
+      } finally {
+        sendBtn.disabled = false;
+        promptEl.focus();
+      }
+    }
+    function startNewChat() {
+      sessionId = newId();
+      const url = new URL(window.location.href);
+      url.searchParams.set("session_id", sessionId);
+      window.history.replaceState({}, "", url.toString());
+      promptEl.value = "";
+      loadHistory();
+      promptEl.focus();
+    }
+    const params = new URLSearchParams(window.location.search);
+    sessionId = params.get("session_id") || newId();
+    if (!params.get("session_id")) {
+      const url = new URL(window.location.href);
+      url.searchParams.set("session_id", sessionId);
+      window.history.replaceState({}, "", url.toString());
+    }
+    sendBtn.addEventListener("click", send);
+    newChatBtn.addEventListener("click", startNewChat);
+    promptEl.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        send();
+      }
+    });
+    loadHistory();
+  </script>
+</body>
+</html>

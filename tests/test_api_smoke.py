@@ -83,6 +83,10 @@ ROUTE_TABLE = {
     ("POST", "/agent/stream"),
     ("POST", "/rag/ask"),
     ("GET", "/rag"),
+    # День 25: чат с RAG, история и страница.
+    ("POST", "/rag/chat"),
+    ("GET", "/rag/chat/history"),
+    ("GET", "/chat-rag"),
 }
 
 AGENT_RESPONSE_KEYS = {

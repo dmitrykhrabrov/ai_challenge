@@ -382,6 +382,20 @@ def _goal_value(items: list[dict[str, Any]]) -> str:
     return ""
 
 
+def active_working_lines(
+    session_id: str,
+    base_dir: Path | None = None,
+) -> list[str]:
+    """Активные пункты доски задачи в формате ``ключ: значение``.
+
+    Публичная точка чтения для чат-слоя дня 25: порядок пунктов — порядок
+    доски, ``paused`` не входит. ``write_memory`` и ``_load_board`` не меняются.
+    """
+    board = _load_board(session_id, base_dir)
+    active = _active_items(list(board.get("active") or []))
+    return [f"{item.get('key')}: {item.get('value')}" for item in active]
+
+
 def write_memory(
     session_id: str,
     role: str,

@@ -233,6 +233,54 @@ class RagAskResponse(BaseModel):
     latency_ms: int
 
 
+class ChatRagRequest(BaseModel):
+    """День 25: реплика в чат с историей, памятью и RAG."""
+
+    session_id: str | None = Field(
+        default=None,
+        description="ID сессии; без него создаётся новый и возвращается.",
+    )
+    prompt: str = Field(..., min_length=1, description="Реплика пользователя")
+
+
+class ChatRagResponse(BaseModel):
+    """Ответ одного хода чата. Поля аддитивны к дню 22–24."""
+
+    session_id: str
+    turn: int
+    turn_kind: Literal["rag", "clarification", "memory"]
+    answer: str
+    decision: Literal["answer", "uncertain", "not_found", "unavailable"]
+    sources: list[RagSource] = Field(default_factory=list)
+    quotes: list[RagQuote] = Field(default_factory=list)
+    restored_question: str
+    ambiguous: bool = False
+    candidates: list[str] = Field(default_factory=list)
+    used_turns: list[int] = Field(default_factory=list)
+    retrieval: RagRetrieval | None = None
+    refusal_reason: str | None = None
+    latency_ms: int
+    usage: dict | None = None
+
+
+class ChatRagHistoryTurn(BaseModel):
+    turn: int
+    user: str
+    assistant: str
+    sources: list[RagSource] = Field(default_factory=list)
+    restored_question: str = ""
+    decision: str | None = None
+    refusal_reason: str | None = None
+    turn_kind: str = "rag"
+    candidates: list[str] = Field(default_factory=list)
+
+
+class ChatRagHistoryResponse(BaseModel):
+    session_id: str
+    turns: list[ChatRagHistoryTurn] = Field(default_factory=list)
+
+
+
 def _to_agent_response(result: AgentResult) -> AgentResponse:
     return AgentResponse(
         answer=result.answer,

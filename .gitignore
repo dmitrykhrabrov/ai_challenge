@@ -77,6 +77,13 @@ data/day23/
 # День 24: журналы прогонов и вердикты судьи (в git не тащим)
 data/day24/
 
+# День 25: журналы прогонов, трассы и рабочие доски тестовых сессий
+data/day25/
+data/memory/working/d25-*
+
+# Локальный TEMP для записи ролика (Playwright)
+.tmp/
+
 # День 23: кэш и веса cross-encoder (HuggingFace). Веса скачиваются, не коммитятся.
 .cache/huggingface/
 **/huggingface/
